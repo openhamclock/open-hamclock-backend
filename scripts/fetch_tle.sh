@@ -54,6 +54,19 @@ AMSAT_URLS=(
 MIN_OBJECTS="${MIN_OBJECTS:-20}"            # reject truncated / error-page downloads
 STALE_WARN_HOURS="${STALE_WARN_HOURS:-72}"  # AMSAT is daily; warn if newest epoch is older
 
+# Extra objects that AMSAT's file does not carry, fetched from CelesTrak by
+# NORAD id.  Anything catalogued after 2026-07-11 has a 6-digit number
+# (100000+), which the classic TLE format cannot hold, so CelesTrak serves
+# those only as OMM/JSON; omm2tle.py turns them back into TLEs using the
+# Alpha-5 catalog field (101101 -> A1101).  Give each one an entry in
+# filter_amsat_active.pl's @SATS as well, or the filter will ignore it.
+#   101101  SO-131 (UNNE-1B)
+EXTRA_NORAD="${EXTRA_NORAD-101101}"         # space-separated NORAD ids; "" disables
+EXTRA_URL="${EXTRA_URL:-https://celestrak.org/NORAD/elements/gp.php}"
+EXTRAFILE="$TLEDIR/extra-latest.txt"        # last good converted extras
+MERGED="$TLEDIR/merged-latest.txt"          # AMSAT + extras: what the filter reads
+OMM2TLE="${OMM2TLE:-/opt/hamclock-backend/scripts/omm2tle.py}"
+
 mkdir -p "$TLEDIR" "$STAMPDIR" "$(dirname "$ESATS_OUT")"
 
 ts() { date -u +"%Y%m%dT%H%M%SZ"; }
@@ -61,6 +74,7 @@ CURL=(curl -A "HamClock-Backend/1.0" -sSL --connect-timeout 20 --max-time 90)
 
 # stdin: any text.  stdout: only structurally valid 3-line TLE blocks (69-char
 # lines, good checksums), one block per NORAD id, newest epoch wins.
+# The catalog field is 5 digits, or Alpha-5 (a letter other than I/O + 4 digits).
 tle_clean() {
     perl -e '
         sub ck { my $s=0; for my $c (split //, substr($_[0],0,68)) { $s+= ($c eq "-") ? 1 : ($c =~ /\d/ ? $c : 0) } $s%10 }
@@ -71,7 +85,7 @@ tle_clean() {
             next unless $a =~ /^1 / && $b =~ /^2 / && $n !~ /^[12] /;
             next unless length($a)==69 && length($b)==69;
             next unless ck($a)==substr($a,68,1) && ck($b)==substr($b,68,1);
-            my ($id) = $a =~ /^1 (\d{5})/ or next;
+            my ($id) = $a =~ /^1 ([0-9A-HJ-NP-Z]\d{4})/ or next;
             my $yy = substr($a,18,2); my $d = substr($a,20,12);
             next unless $d =~ /^\s*\d+\.\d+$/;
             my $ep = ($yy<57 ? 2000+$yy : 1900+$yy)*1000 + $d;
@@ -93,7 +107,8 @@ meta_set() {
 
 echo "[$(date -u)] Fetching AMSAT keps..."
 
-NEWDATA="$(mktemp)"; trap 'rm -f "$NEWDATA" "$TMPFILE" "$ESATS_NEW"' EXIT
+NEWDATA="$(mktemp)"; EXTRA_NEW="$(mktemp)"
+trap 'rm -f "$NEWDATA" "$EXTRA_NEW" "$TMPFILE" "$ESATS_NEW" "$MERGED.tmp" "$EXTRAFILE.tmp"' EXIT
 GOT_NEW=0; UNCHANGED=0; SRC_URL=""; SRC_PUB=""
 
 for url in "${AMSAT_URLS[@]}"; do
@@ -145,9 +160,42 @@ if [[ ! -s "$TLEFILE" ]]; then
     exit 1
 fi
 
+# --- Extra objects from CelesTrak (OMM/JSON -> TLE) -------------------------
+if [[ -n "${EXTRA_NORAD// /}" ]]; then
+    echo "[$(ts)] Fetching extra objects from CelesTrak: $EXTRA_NORAD"
+    for id in $EXTRA_NORAD; do
+        [[ "$id" =~ ^[0-9]+$ ]] || { echo "  skipping bad NORAD id '$id'" >&2; continue; }
+        resp="$(mktemp)"; blk="$(mktemp)"
+        code="$("${CURL[@]}" -o "$resp" -w '%{http_code}' "${EXTRA_URL}?CATNR=${id}&FORMAT=json" 2>/dev/null)" || code=000
+        if [[ "$code" == "200" ]] && "$PYTHON_BIN" -I "$OMM2TLE" "$resp" > "$blk"; then
+            echo "  $id: $(head -n1 "$blk")"
+            cat "$blk" >> "$EXTRA_NEW"
+        else
+            echo "  $id: HTTP $code, no usable elements — keeping last good copy" >&2
+        fi
+        rm -f "$resp" "$blk"
+        sleep 1                                  # be polite to CelesTrak
+    done
+    # newest epoch per object wins, so an object whose fetch failed keeps its old block
+    { [[ -s "$EXTRAFILE" ]] && cat "$EXTRAFILE" || true; cat "$EXTRA_NEW"; } | tle_clean > "$EXTRAFILE.tmp"
+    mv "$EXTRAFILE.tmp" "$EXTRAFILE"
+fi
+
+# Filter input = AMSAT + extras.  Extras are left out of the staleness checks
+# at the end, which are about whether AMSAT itself is still updating.
+SKIP_IDS=""
+if [[ -n "${EXTRA_NORAD// /}" && -s "$EXTRAFILE" ]]; then
+    SKIP_IDS="$(sed -n 's/^1 \(.....\).*/\1/p' "$EXTRAFILE" | tr '\n' ' ')"
+    cat "$TLEFILE" "$EXTRAFILE" | tle_clean > "$MERGED.tmp"
+else
+    cp "$TLEFILE" "$MERGED.tmp"
+fi
+mv "$MERGED.tmp" "$MERGED"
+export SKIP_IDS
+
 # --- Build esats.txt in a temp file, append Moon, then swap atomically -----
 echo "[$(ts)] Running satellite filter..."
-if ! env ESATS_TLE_CACHE="$TLEFILE" ESATS_OUT="$ESATS_NEW" perl "$FILTER"; then
+if ! env ESATS_TLE_CACHE="$MERGED" ESATS_OUT="$ESATS_NEW" perl "$FILTER"; then
     echo "WARNING: filter failed — esats.txt left untouched"
     exit 1
 fi
@@ -173,8 +221,8 @@ echo "[$(ts)] esats.txt installed ($(grep -c '^1 ' "$ESATS_OUT") objects)"
 
 # --- Record the newest satellite epoch for the dashboard --------------------
 NEWEST_EPOCH="$(perl -MTime::Local -e '
-    my @L=<STDIN>; chomp @L; my $max=0;
-    for (my $i=0;$i<$#L;$i++){ next unless $L[$i+1] =~ /^1 /; next if $L[$i] eq "Moon";
+    my @L=<STDIN>; chomp @L; my $max=0; my %skip=map {$_=>1} split " ", ($ENV{SKIP_IDS}//"");
+    for (my $i=0;$i<$#L;$i++){ next unless $L[$i+1] =~ /^1 /; next if $L[$i] eq "Moon" || $skip{substr($L[$i+1],2,5)};
         my ($yy,$d)=(substr($L[$i+1],18,2),substr($L[$i+1],20,12));
         my $e=Time::Local::timegm(0,0,0,1,0,2000+$yy)+($d-1)*86400; $max=$e if $e>$max; }
     print int($max);' < "$ESATS_OUT")"
@@ -183,8 +231,8 @@ meta_set newest_epoch "$NEWEST_EPOCH"
 # --- Report real data age (esats.txt mtime is meaningless: we rewrite it) ---
 perl -MTime::Local -e '
     my ($now,$warn)=(time,$ARGV[0]*3600); my ($new,$old,$nn,$on);
-    my @L=<STDIN>; chomp @L;
-    for (my $i=0;$i<$#L;$i++){ next unless $L[$i+1] =~ /^1 /; my $n=$L[$i]; next if $n eq "Moon";
+    my @L=<STDIN>; chomp @L; my %skip=map {$_=>1} split " ", ($ENV{SKIP_IDS}//"");
+    for (my $i=0;$i<$#L;$i++){ next unless $L[$i+1] =~ /^1 /; my $n=$L[$i]; next if $n eq "Moon" || $skip{substr($L[$i+1],2,5)};
         my ($yy,$d)=(substr($L[$i+1],18,2),substr($L[$i+1],20,12));
         my $e=Time::Local::timegm(0,0,0,1,0,2000+$yy)+($d-1)*86400;
         my $age=$now-$e; ($new,$nn)=($age,$n) if !defined $new||$age<$new; ($old,$on)=($age,$n) if !defined $old||$age>$old; }

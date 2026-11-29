@@ -82,6 +82,7 @@ my @SATS = (
     ['RS40S',         57172, 'UMKA 1 (RS40S)'],
     ['RS57S',         57182],
     ['RS95S',         67291, 'RS95S (QMR-KWT-2)', 'QMR-KWT-2'],
+    ['SO-131',       101101, 'UNNE-1B', 'UNNE 1B'],     # 6-digit id: via CelesTrak, see fetch_tle.sh EXTRA_NORAD
     ['SO-50',         27607],
     ['SONATE-2',      59112],
     ['T.Microsat-1',  undef],
@@ -90,6 +91,16 @@ my @SATS = (
 );
 
 sub norm { my $s = uc(shift); $s =~ s/[^A-Z0-9]//g; return $s }
+
+# NORAD id from the TLE catalog field: plain digits, or Alpha-5 for
+# 100000-339999 (letter A-Z without I and O = 10..33, then 4 digits; A1101 = 101101).
+sub catnum {
+    my $f = shift;
+    return $f + 0 if $f =~ /^\d+$/;
+    return (10 + index("ABCDEFGHJKLMNPQRSTUVWXYZ", $1)) * 10000 + $2
+        if $f =~ /^([A-HJ-NP-Z])(\d{4})$/;
+    return undef;
+}
 
 my (%by_norad, %by_name, @order);
 for my $s (@SATS) {
@@ -108,9 +119,9 @@ my %best;
 for (my $i = 0; $i + 2 <= $#L; $i++) {
     my ($n, $a, $b) = @L[$i, $i+1, $i+2];
     next unless $a =~ /^1\s/ && $b =~ /^2\s/ && $n !~ /^[12]\s/;
-    my ($id) = $a =~ /^1\s+(\d+)/;
+    my ($f) = $a =~ /^1\s+([A-HJ-NP-Z]\d{4}|\d+)/;
+    my $id = defined $f ? catnum($f) : undef;
     next unless defined $id;
-    $id =~ s/^0+(?=\d)//;
     $n  =~ s/^\s+|\s+$//g;
     my $out = $by_norad{$id} // $by_name{ norm($n) };
     if (defined $out) {
