@@ -117,8 +117,16 @@ while (( i < n )); do
         continue
     fi
 
-    # NORAD id from line 1, same regex the perl filter uses
-    norad="$(sed -E 's/^1[[:space:]]+([0-9]+).*/\1/' <<< "$l1")"
+    # NORAD id from line 1: plain digits as before, or Alpha-5 for 6-digit ids
+    # (letter A-Z without I/O = 10..33, then 4 digits; A1101 -> 101101)
+    if [[ "$l1" =~ ^1[[:space:]]+([0-9]+) ]]; then
+        norad="${BASH_REMATCH[1]}"
+    elif [[ "$l1" =~ ^1[[:space:]]+([A-HJ-NP-Z])([0-9]{4}) ]]; then
+        a5="ABCDEFGHJKLMNPQRSTUVWXYZ"; a5="${a5%%"${BASH_REMATCH[1]}"*}"
+        norad=$(( (10 + ${#a5}) * 10000 + 10#${BASH_REMATCH[2]} ))
+    else
+        norad=""
+    fi
     i=$(( i + 3 ))
 
     [[ -n "$norad" ]] || { log "WARN: no NORAD parsed for '$name'"; continue; }
