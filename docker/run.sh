@@ -84,6 +84,13 @@ chown www-data:$NGINX_GID /var/log/nginx/*.log
 chmod 0640 /var/log/nginx/*.log
 # logrotate handles group correctly
 sed -i "s/__NGINX_GID__/$NGINX_GID/" /etc/logrotate.d/nginx
+# Populate trusted proxy/peer IPs for nginx rate-limit allowlist
+: > /etc/nginx/trusted-peers.conf
+if [ -n "$TRUSTED_PROXY_IPS" ] && [ "$TRUSTED_PROXY_IPS" != "-" ]; then
+    for ip in ${TRUSTED_PROXY_IPS//,/ }; do
+        echo "$ip 1;" >> /etc/nginx/trusted-peers.conf
+    done
+fi
 # Hand over execution to Nginx
 /usr/sbin/nginx
 

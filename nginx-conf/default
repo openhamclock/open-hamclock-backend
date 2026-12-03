@@ -1,8 +1,29 @@
+# Exempt localhost (Docker healthcheck, local scripts) and any configured trusted peers
+# (e.g. front-end ohb server proxying to ohb2) from per-IP rate/connection limits.
+geo $is_trusted_client {
+    default 0;
+    127.0.0.1/32 1;
+    ::1/128 1;
+    include /etc/nginx/trusted-peers.conf;
+}
+
+map $is_trusted_client $limit_key {
+    0 $binary_remote_addr;
+    1 "";
+}
+
 # Rate limit zones for weather endpoint to respect OpenWeatherMap API limits
 # 1. Global ceiling across all clients combined (50 requests/min to protect OWM upstream API)
 limit_req_zone "global_wx" zone=wx_global:1m rate=50r/m;
 # 2. Per-client limit (10 requests/min per IP) to prevent any single client from monopolizing quota
-limit_req_zone $binary_remote_addr zone=wx_per_ip:10m rate=10r/m;
+limit_req_zone $limit_key zone=wx_per_ip:10m rate=10r/m;
+
+# Per-IP rate & connection limits (sized for 6-15 HamClocks behind one NAT IP booting together)
+limit_req_zone $limit_key zone=global_per_ip:10m rate=30r/s;
+limit_req_zone $limit_key zone=voacap_per_ip:10m rate=30r/m;
+limit_req_zone $limit_key zone=pskr_per_ip:10m rate=30r/m;
+limit_req_zone $limit_key zone=wspr_per_ip:10m rate=12r/m;
+limit_conn_zone $limit_key zone=conn_per_ip:10m;
 
 server {
     listen 80 default_server;
@@ -14,45 +35,50 @@ server {
     ssl_certificate /etc/nginx/server.pem;
     ssl_certificate_key /etc/nginx/server.pem;
 
+    server_tokens off;
+
     # Log formats and locations
     access_log /var/log/nginx/access.log;
     error_log /var/log/nginx/error.log warn;
 
+    limit_req_status 429;
+    limit_conn_status 429;
+
     # Disable keeping connections alive if needed by HamClock (same as Lighttpd)
     keepalive_timeout 0;
 
-    # Allow POST uploads (e.g. diagnostic logs) up to 16MB before backend handler checks
-    client_max_body_size 16m;
+    # Slowloris & socket cleanup
+    client_header_timeout 15s;
+    client_body_timeout 30s;
+    send_timeout 30s;
+    reset_timedout_connection on;
 
-    # Buffer up to 2MB request bodies in RAM to prevent disk I/O latency and HTTP 499 client timeouts
-    client_body_buffer_size 2m;
-    client_body_timeout 60s;
+    # Conservative default body limit; diagnostic upload route raises this to 16m
+    client_max_body_size 1m;
+    proxy_connect_timeout 5s;
+
+    # Never expose lighttpd's /server-status through the nginx proxy
+    location = /server-status {
+        deny all;
+    }
 
     # Rate limit /ham/HamClock/wx.pl: fair-share per client and global safety ceiling
     location = /ham/HamClock/wx.pl {
-        limit_req zone=wx_per_ip burst=3 nodelay;
+        limit_req zone=wx_per_ip burst=8 nodelay;
         limit_req zone=wx_global burst=5 nodelay;
-        limit_req_status 429;
         error_page 429 = @wx_rate_limited;
 
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.0;
 
-        # HamClock postDiags() closes TCP socket immediately after writing without reading response
-        proxy_ignore_client_abort on;
-
-        # Forward headers for proxy identification
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # Disable buffering for CGI responsiveness
         proxy_buffering off;
-
-        # Match VOACAP timeouts (up to 300s)
-        proxy_read_timeout 300s;
-        proxy_send_timeout 360s;
+        proxy_read_timeout 30s;
+        proxy_send_timeout 60s;
     }
 
     # Fallback location when rate limited: proxies to wx.pl with X-Rate-Limited header
@@ -61,8 +87,6 @@ server {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.0;
 
-        proxy_ignore_client_abort on;
-
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -70,29 +94,128 @@ server {
         proxy_set_header X-Rate-Limited "1";
 
         proxy_buffering off;
-
-        proxy_read_timeout 300s;
-        proxy_send_timeout 360s;
+        proxy_read_timeout 30s;
+        proxy_send_timeout 60s;
     }
 
-    location / {
+    # Heavy compute: VOACAP endpoints (voacap-service handles global 4-map cap & fallback maps)
+    location ~ ^/ham/HamClock/fetch(VOACAPArea|VOACAP-TOA|VOACAP-MUF|BandConditions)\.pl$ {
+        limit_req zone=voacap_per_ip burst=10 nodelay;
+        limit_conn conn_per_ip 8;
+
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.0;
+        proxy_ignore_client_abort off;
 
-        # HamClock postDiags() closes TCP socket immediately after writing without reading response
-        proxy_ignore_client_abort on;
-
-        # Forward headers for proxy identification
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # Disable buffering for CGI responsiveness
         proxy_buffering off;
 
         # Match VOACAP timeouts (up to 300s)
         proxy_read_timeout 300s;
         proxy_send_timeout 360s;
+    }
+
+    # PSKR proxy endpoint
+    location = /ham/HamClock/fetchPSKReporter.pl {
+        limit_req zone=pskr_per_ip burst=12 nodelay;
+        limit_conn conn_per_ip 10;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.0;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_buffering off;
+        proxy_read_timeout 30s;
+        proxy_send_timeout 60s;
+    }
+
+    # WSPR CGI endpoint (spawns Perl CGI + returns large 10-15MB responses)
+    location = /ham/HamClock/fetchWSPR.pl {
+        limit_req zone=wspr_per_ip burst=8 nodelay;
+        limit_conn conn_per_ip 6;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.0;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_buffering off;
+        proxy_read_timeout 30s;
+        proxy_send_timeout 60s;
+    }
+
+    # Diagnostic uploads: HamClock postDiags() closes TCP socket immediately after writing
+    location ~ ^/ham/HamClock/diagnostic-logs/.*\.txt$ {
+        limit_req zone=global_per_ip burst=200 nodelay;
+        limit_conn conn_per_ip 50;
+
+        client_max_body_size 16m;
+        client_body_buffer_size 2m;
+        client_body_timeout 60s;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.0;
+        proxy_ignore_client_abort on;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_buffering off;
+        proxy_read_timeout 30s;
+        proxy_send_timeout 60s;
+    }
+
+    # General HamClock endpoints
+    location /ham/HamClock/ {
+        limit_req zone=global_per_ip burst=200 nodelay;
+        limit_conn conn_per_ip 50;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.0;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_buffering off;
+        proxy_read_timeout 30s;
+        proxy_send_timeout 60s;
+    }
+
+    # Root redirects and static root assets
+    location ~ ^/(index\.html|favicon\.(ico|svg)|robots\.txt|manage-ohb-docker\.sh|ham/?)?$ {
+        limit_req zone=global_per_ip burst=200 nodelay;
+        limit_conn conn_per_ip 50;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.0;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_buffering off;
+        proxy_read_timeout 30s;
+        proxy_send_timeout 60s;
+    }
+
+    # Drop scanner/unknown paths at nginx without hitting lighttpd
+    location / {
+        return 404;
     }
 }

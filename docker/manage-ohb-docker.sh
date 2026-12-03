@@ -54,6 +54,7 @@ DEFAULT_VOACAP_MAX_CONCURRENT=4
 DEFAULT_PSKR_MQTT_CACHE_HOST=pskr-mqtt-cache:5000
 DEFAULT_ALPHA_INSTALL="true"
 DEFAULT_PROXY_MAPS="false"
+DEFAULT_TRUSTED_PROXY_IPS=""
 DEFAULT_HOST_HOSTNAME=$HOSTNAME
 DEFAULT_SUBNET=-
 
@@ -159,7 +160,7 @@ main() {
 }
 
 get_compose_opts() {
-    while getopts ":a:c:C:e:h:k:l:m:n:p:r:s:t:v:" opt; do
+    while getopts ":a:c:C:e:h:k:l:m:n:p:r:s:t:v:w:" opt; do
         case $opt in
             C)
                 REQUESTED_VOACAP_MAX_CONCURRENT="$OPTARG"
@@ -215,6 +216,9 @@ get_compose_opts() {
                 ;;
             v)
                 REQUESTED_VOACAP_SERVICE_HOST="$OPTARG"
+                ;;
+            w)
+                REQUESTED_TRUSTED_PROXY_IPS="$OPTARG"
                 ;;
             \?) # Handle invalid options
                 echo "Command '$COMMAND': Invalid option: -$OPTARG" >&2
@@ -313,6 +317,7 @@ The following arguments come after the command:
             -t: <image tag>
             -r: screen res limits number of maps generated: '${SUPPORTED_MAP_SIZES[*]}'
             -v: set voacap-service server host:port in ohb; "-" means this machine serves
+            -w: trusted proxy IPs/CIDRs exempt from nginx rate limits (comma-separated; "-" clears)
             -C: maximum concurrent VOACAP calculations in voacap-service (default: 4)
 
 EOF
@@ -349,6 +354,7 @@ STICKY_VOACAP_MAX_CONCURRENT="$VOACAP_MAX_CONCURRENT"
 STICKY_PSKR_MQTT_CACHE_HOST="$PSKR_MQTT_CACHE_HOST"
 STICKY_ALPHA_INSTALL="$ALPHA_INSTALL"
 STICKY_PROXY_MAPS="$PROXY_MAPS"
+STICKY_TRUSTED_PROXY_IPS="$TRUSTED_PROXY_IPS"
 STICKY_HOST_HOSTNAME="$HOST_HOSTNAME"
 STICKY_SUBNET="$SUBNET"
 EOF
@@ -505,6 +511,9 @@ is_ohb_installed() {
         echo "  pskr-mqtt-cache:       '$STICKY_PSKR_MQTT_CACHE_HOST'"
         echo "  Alpha install:         '$STICKY_ALPHA_INSTALL'"
         echo "  Proxy maps:            '$STICKY_PROXY_MAPS'"
+        if [ -n "$STICKY_TRUSTED_PROXY_IPS" ]; then
+            echo "  Trusted proxy IPs:     '$STICKY_TRUSTED_PROXY_IPS'"
+        fi
         echo "  Service hostname:      '$STICKY_HOST_HOSTNAME'"
         if [ -n "$STICKY_ENV_FILE" ]; then
             echo "  ENV file:              '$STICKY_ENV_FILE'"
@@ -1018,6 +1027,31 @@ determine_proxy_maps() {
     fi
 }
 
+determine_trusted_proxy_ips() {
+
+    # first precedence
+    if [ -n "$REQUESTED_TRUSTED_PROXY_IPS" ]; then
+        if [ "$REQUESTED_TRUSTED_PROXY_IPS" == - ]; then
+            TRUSTED_PROXY_IPS="$DEFAULT_TRUSTED_PROXY_IPS"
+        else
+            TRUSTED_PROXY_IPS="$REQUESTED_TRUSTED_PROXY_IPS"
+        fi
+
+    # second precedence
+    elif [ -n "$STICKY_TRUSTED_PROXY_IPS" ]; then
+        TRUSTED_PROXY_IPS="$STICKY_TRUSTED_PROXY_IPS"
+
+    # third precedence
+    else
+        TRUSTED_PROXY_IPS="$DEFAULT_TRUSTED_PROXY_IPS"
+
+    fi
+
+    if [ -n "$TRUSTED_PROXY_IPS" ]; then
+        TRUSTED_PROXY_IPS_MAPPING="TRUSTED_PROXY_IPS: \"$TRUSTED_PROXY_IPS\""
+    fi
+}
+
 determine_host_hostname() {
 
     # first precedence
@@ -1185,6 +1219,7 @@ determine_all_vars() {
     determine_pskr_mqtt_cache_host
     determine_alpha_install
     determine_proxy_maps
+    determine_trusted_proxy_ips
     determine_host_hostname
     determine_sysmsg_file
     determine_subnet
@@ -1225,6 +1260,7 @@ services:
       $MAP_SIZES_MAPPING
       $ALPHA_INSTALL_MAPPING
       $PROXY_MAPS_MAPPING
+      $TRUSTED_PROXY_IPS_MAPPING
     networks:
       - ohb
     ports:
