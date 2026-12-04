@@ -117,8 +117,8 @@ server {
 
         proxy_buffering off;
 
-        # Match VOACAP timeouts (up to 300s)
-        proxy_read_timeout 300s;
+        # Match VOACAP timeouts (slightly above daemon's 300s/310s timeouts)
+        proxy_read_timeout 320s;
         proxy_send_timeout 360s;
     }
 

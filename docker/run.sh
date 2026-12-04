@@ -92,6 +92,10 @@ if [ -n "$TRUSTED_PROXY_IPS" ] && [ "$TRUSTED_PROXY_IPS" != "-" ]; then
     for ip in ${TRUSTED_PROXY_IPS//,/ }; do
         echo "$ip 1;" >> /etc/nginx/trusted-peers.conf
     done
+    if ! nginx -t -q 2>/dev/null; then
+        echo "WARNING: invalid TRUSTED_PROXY_IPS '$TRUSTED_PROXY_IPS', ignoring" >&2
+        : > /etc/nginx/trusted-peers.conf
+    fi
 fi
 # Hand over execution to Nginx
 /usr/sbin/nginx
