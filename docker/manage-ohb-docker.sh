@@ -1302,8 +1302,8 @@ EOF
           subpath: pskr
     logging:
       options:
-        max-size: "10m"
-        max-file: "2"
+        max-size: "50m"
+        max-file: "3"
     depends_on:
       web:
         condition: service_healthy
@@ -1334,8 +1334,8 @@ EOF
           subpath: wspr
     logging:
       options:
-        max-size: "10m"
-        max-file: "2"
+        max-size: "50m"
+        max-file: "3"
     depends_on:
       web:
         condition: service_healthy

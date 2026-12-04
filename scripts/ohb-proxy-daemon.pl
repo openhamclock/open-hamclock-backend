@@ -282,11 +282,7 @@ sub proxy_request {
                     emit_zero_response($c, $qs, $err->{message} // 'unknown', $url);
                 } else {
                     my $err_msg = $err->{message} // 'unknown';
-                    if ($err_msg =~ /^Inactivity timeout$/i) {
-                        app->log->debug("Upstream inactivity timeout for $url: $err_msg");
-                    } else {
-                        app->log->error("Upstream error for $url: $err_msg");
-                    }
+                    app->log->error("Upstream error for $url: $err_msg");
                     $c->res->code(502);
                     $c->res->headers->content_type('text/plain');
                     $c->write("Upstream error: $err_msg\n");
