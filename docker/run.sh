@@ -69,6 +69,8 @@ echo "Starting OHB Proxy Daemon ..."
 
 # start the web server
 echo "Starting lighttpd ..."
+mkdir -p /opt/hamclock-backend/logs/lighttpd
+chown www-data:www-data /opt/hamclock-backend/logs/lighttpd
 /usr/sbin/lighttpd -f /etc/lighttpd/lighttpd.conf
 
 echo "Starting nginx ..."
