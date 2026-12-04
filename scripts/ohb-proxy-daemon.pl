@@ -29,6 +29,7 @@ if (-d $log_dir && -w $log_dir) {
     app->log->path("$log_dir/ohb-proxy-daemon.log");
     $SIG{USR1} = sub {
         app->log->handle(undef);
+        delete app->log->{handle};
         app->log->info('Reopened log file after USR1');
     };
 }
