@@ -115,6 +115,7 @@ RUN cd /opt/hamclock-backend && \
     # set up nginx \
     cp nginx-conf/default /etc/nginx/sites-available/default && \
     ln -sf /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default && \
+    touch /etc/nginx/trusted-peers.conf && \
     # \
     # set up lighttpd \
     cp lighttpd-conf/*.conf /etc/lighttpd/conf-available/ && \

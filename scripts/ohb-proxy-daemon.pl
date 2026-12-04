@@ -24,6 +24,23 @@ use Mojo::UserAgent;
 
 app->log->level('info');
 
+my $log_dir = '/opt/hamclock-backend/logs';
+if (-d $log_dir && -w $log_dir) {
+    app->log->path("$log_dir/ohb-proxy-daemon.log");
+    $SIG{USR1} = sub {
+        delete app->log->{handle};
+        app->log->info('Reopened log file after USR1');
+    };
+}
+
+my $pid_dir = '/opt/hamclock-backend/tmp';
+if (-d $pid_dir && -w $pid_dir) {
+    if (open my $pfh, '>', "$pid_dir/ohb-proxy-daemon.pid") {
+        print $pfh "$$\n";
+        close $pfh;
+    }
+}
+
 # —————————————————————————
 # Configuration
 # —————————————————————————
@@ -40,11 +57,13 @@ my $ua_pskr = Mojo::UserAgent->new
 
 my $ua_band = Mojo::UserAgent->new
     ->connect_timeout(5)
+    ->inactivity_timeout(45)
     ->request_timeout(45)
     ->max_redirects(0);
 
 my $ua_voacap = Mojo::UserAgent->new
     ->connect_timeout(5)
+    ->inactivity_timeout(300)
     ->request_timeout(300)
     ->max_redirects(0);
 
@@ -196,6 +215,13 @@ sub proxy_request {
     my $ua = $is_band_conditions ? $ua_band
            : ($endpoint =~ /fetchPSK/ ? $ua_pskr : $ua_voacap);
 
+    # Keep lighttpd's connection open while upstream works (Mojo server default is 30s of silence)
+    $c->inactivity_timeout(
+          $is_band_conditions     ? 50
+        : $endpoint =~ /fetchPSK/ ? 20
+        :                           310
+    );
+
     my $original_ua = $c->req->headers->user_agent // 'OHB-Proxy/1.0';
     my $tx = $ua->build_tx(GET => $url, {
         'User-Agent' => $original_ua,
@@ -265,11 +291,7 @@ sub proxy_request {
                     emit_zero_response($c, $qs, $err->{message} // 'unknown', $url);
                 } else {
                     my $err_msg = $err->{message} // 'unknown';
-                    if ($err_msg =~ /^Inactivity timeout$/i) {
-                        app->log->debug("Upstream inactivity timeout for $url: $err_msg");
-                    } else {
-                        app->log->error("Upstream error for $url: $err_msg");
-                    }
+                    app->log->error("Upstream error for $url: $err_msg");
                     $c->res->code(502);
                     $c->res->headers->content_type('text/plain');
                     $c->write("Upstream error: $err_msg\n");

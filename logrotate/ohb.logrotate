@@ -7,4 +7,25 @@
     notifempty
     sharedscripts
     create 0664 www-data www-data
+    postrotate
+        if [ -r /opt/hamclock-backend/tmp/ohb-proxy-daemon.pid ]; then
+            kill -USR1 "$(cat /opt/hamclock-backend/tmp/ohb-proxy-daemon.pid)" 2>/dev/null || true
+        fi
+    endscript
+}
+
+/opt/hamclock-backend/logs/lighttpd/*.log {
+    daily
+    missingok
+    rotate 5
+    compress
+    delaycompress
+    notifempty
+    sharedscripts
+    create 0664 www-data www-data
+    postrotate
+        if [ -r /run/lighttpd.pid ]; then
+            kill -HUP "$(cat /run/lighttpd.pid)" 2>/dev/null || true
+        fi
+    endscript
 }

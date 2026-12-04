@@ -69,6 +69,8 @@ echo "Starting OHB Proxy Daemon ..."
 
 # start the web server
 echo "Starting lighttpd ..."
+mkdir -p /opt/hamclock-backend/logs/lighttpd
+chown www-data:www-data /opt/hamclock-backend/logs/lighttpd
 /usr/sbin/lighttpd -f /etc/lighttpd/lighttpd.conf
 
 echo "Starting nginx ..."
@@ -84,6 +86,17 @@ chown www-data:$NGINX_GID /var/log/nginx/*.log
 chmod 0640 /var/log/nginx/*.log
 # logrotate handles group correctly
 sed -i "s/__NGINX_GID__/$NGINX_GID/" /etc/logrotate.d/nginx
+# Populate trusted proxy/peer IPs for nginx rate-limit allowlist
+: > /etc/nginx/trusted-peers.conf
+if [ -n "$TRUSTED_PROXY_IPS" ] && [ "$TRUSTED_PROXY_IPS" != "-" ]; then
+    for ip in ${TRUSTED_PROXY_IPS//,/ }; do
+        echo "$ip 1;" >> /etc/nginx/trusted-peers.conf
+    done
+    if ! nginx -t -q 2>/dev/null; then
+        echo "WARNING: invalid TRUSTED_PROXY_IPS '$TRUSTED_PROXY_IPS', ignoring" >&2
+        : > /etc/nginx/trusted-peers.conf
+    fi
+fi
 # Hand over execution to Nginx
 /usr/sbin/nginx
 
