@@ -104,7 +104,7 @@ server {
     # Heavy compute: VOACAP endpoints (voacap-service handles global 4-map cap & fallback maps)
     location ~ ^/ham/HamClock/fetch(VOACAPArea|VOACAP-TOA|VOACAP-MUF|BandConditions)\.pl$ {
         limit_req zone=voacap_per_ip burst=10 nodelay;
-        limit_conn conn_voacap 8;
+        limit_conn conn_voacap 12;
 
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.0;
