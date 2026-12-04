@@ -24,6 +24,23 @@ use Mojo::UserAgent;
 
 app->log->level('info');
 
+my $log_dir = '/opt/hamclock-backend/logs';
+if (-d $log_dir && -w $log_dir) {
+    app->log->path("$log_dir/ohb-proxy-daemon.log");
+    $SIG{USR1} = sub {
+        app->log->handle(undef);
+        app->log->info('Reopened log file after USR1');
+    };
+}
+
+my $pid_dir = '/opt/hamclock-backend/tmp';
+if (-d $pid_dir && -w $pid_dir) {
+    if (open my $pfh, '>', "$pid_dir/ohb-proxy-daemon.pid") {
+        print $pfh "$$\n";
+        close $pfh;
+    }
+}
+
 # —————————————————————————
 # Configuration
 # —————————————————————————
