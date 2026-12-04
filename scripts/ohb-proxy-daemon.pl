@@ -58,11 +58,13 @@ my $ua_pskr = Mojo::UserAgent->new
 
 my $ua_band = Mojo::UserAgent->new
     ->connect_timeout(5)
+    ->inactivity_timeout(45)
     ->request_timeout(45)
     ->max_redirects(0);
 
 my $ua_voacap = Mojo::UserAgent->new
     ->connect_timeout(5)
+    ->inactivity_timeout(300)
     ->request_timeout(300)
     ->max_redirects(0);
 
@@ -213,6 +215,13 @@ sub proxy_request {
     # Pick the appropriate UA with predefined timeouts
     my $ua = $is_band_conditions ? $ua_band
            : ($endpoint =~ /fetchPSK/ ? $ua_pskr : $ua_voacap);
+
+    # Keep lighttpd's connection open while upstream works (Mojo server default is 30s of silence)
+    $c->inactivity_timeout(
+          $is_band_conditions     ? 50
+        : $endpoint =~ /fetchPSK/ ? 20
+        :                           310
+    );
 
     my $original_ua = $c->req->headers->user_agent // 'OHB-Proxy/1.0';
     my $tx = $ua->build_tx(GET => $url, {
