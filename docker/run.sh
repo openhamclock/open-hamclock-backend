@@ -37,6 +37,14 @@ chmod 700 /opt/hamclock-backend/htdocs/wspr
 mkdir -p /opt/hamclock-backend/htdocs/tmp
 chown www-data /opt/hamclock-backend/htdocs/tmp
 
+# Restore any data carried over across container upgrade
+CARRYOVER_TAR=/opt/hamclock-backend/htdocs/tmp/carryover.tar
+if [ -f "$CARRYOVER_TAR" ]; then
+    echo "Restoring carried-over data ..."
+    tar -xpf "$CARRYOVER_TAR" -C /
+    rm -f "$CARRYOVER_TAR"
+fi
+
 # migrating to a new home
 mkdir -p /opt/hamclock-backend/htdocs/state
 if [ -e /opt/hamclock-backend/htdocs/prime_crontabs.done ]; then

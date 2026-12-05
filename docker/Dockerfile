@@ -75,6 +75,7 @@ RUN cd /opt/hamclock-backend && \
     mv  docker/run.sh /opt && \
     mv  docker/one-time-run.sh /opt && \
     mv  docker/one-time-clean.txt /opt && \
+    mv  docker/one-time-carryover.txt /opt && \
     mv  docker/one-time-scripts.sh /opt && \
     sed -i "s/^\(OHB_MANAGER_VERSION=\).*$/\1$(cat git.version)/" docker/manage-ohb-docker.sh && \
     # \
