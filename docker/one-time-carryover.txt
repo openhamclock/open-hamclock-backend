@@ -1,0 +1,6 @@
+# list of paths inside the container to carry over during an upgrade.
+# comments at the beginning of a line and blank lines are ignored.
+#
+# example: /opt/hamclock-backend/cache/hamclock-wx-cache
+
+/opt/hamclock-backend/cache/hamclock-wx-cache

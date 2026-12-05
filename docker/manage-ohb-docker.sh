@@ -537,11 +537,16 @@ upgrade_ohb() {
 
     echo "Upgrading OHB ..."
 
-    REQUEST_DOCKER_PULL=true
+    # Pull updated images before removing the running container to minimize downtime,
+    # and so we can read /opt/one-time-carryover.txt from the target image.
+    docker_compose_yml || return $?
+    echo "Pulling updated images ..."
+    docker compose -f <(echo "$DOCKER_COMPOSE_YML") pull || return $?
 
     # Remove only the web container so docker compose create can create the upgraded
     # container for .env injection, while leaving auxiliary services running.
     if is_container_exists; then
+        backup_carryover_paths
         docker rm -f $CONTAINER >/dev/null 2>&1
     fi
 
@@ -605,11 +610,15 @@ docker_compose_up() {
         export COMPOSE_HTTP_TIMEOUT=120
         docker_compose_yml && docker compose -f <(echo "$DOCKER_COMPOSE_YML") create
         RETVAL=$?
-        [ $RETVAL -ne 0 ] && return $RETVAL
+        if [ $RETVAL -ne 0 ]; then
+            cleanup_carryover_tmp
+            return $RETVAL
+        fi
         determine_env_file
         if [ -n "$ENV_FILE" -a -r "$ENV_FILE" ]; then
             copy_env_to_container >/dev/null
         fi
+        restore_carryover_paths
         docker compose -f <(echo "$DOCKER_COMPOSE_YML") up -d
         RETVAL=$?
     fi
@@ -1050,6 +1059,59 @@ determine_trusted_proxy_ips() {
     if [ -n "$TRUSTED_PROXY_IPS" ]; then
         TRUSTED_PROXY_IPS_MAPPING="TRUSTED_PROXY_IPS: \"$TRUSTED_PROXY_IPS\""
     fi
+}
+
+cleanup_carryover_tmp() {
+    if [ -n "$CARRYOVER_TMP" ] && [ -d "$CARRYOVER_TMP" ]; then
+        rm -rf "$CARRYOVER_TMP"
+    fi
+    CARRYOVER_TMP=""
+}
+
+backup_carryover_paths() {
+    is_container_exists || return 0
+    [ -z "$IMAGE" ] && return 0
+
+    local carryover_list
+    carryover_list=$(docker run --rm --entrypoint cat "$IMAGE" /opt/one-time-carryover.txt 2>/dev/null | grep -vE '^(\s*#|\s*$)' | tr -d '\r')
+    [ -z "$carryover_list" ] && return 0
+
+    if ! is_container_running; then
+        echo "WARNING: container is not running, skipping carryover backup." >&2
+        return 0
+    fi
+
+    local existing_paths
+    existing_paths=$(docker exec -i "$CONTAINER" sh -c '
+        while IFS= read -r p; do
+            p="${p%/}"
+            case "$p" in
+                /*) [ -e "$p" ] && printf "%s\n" "${p#/}" ;;
+                *) echo "WARNING: carryover path must be absolute, skipping: $p" >&2 ;;
+            esac
+        done
+    ' <<< "$carryover_list")
+    [ -z "$existing_paths" ] && return 0
+
+    CARRYOVER_TMP=$(mktemp -d) || return 1
+    if docker exec -i "$CONTAINER" tar -cpf - -C / -T - <<< "$existing_paths" > "$CARRYOVER_TMP/carryover.tar"; then
+        echo "Saved carryover paths."
+    else
+        echo "WARNING: failed to archive carryover paths." >&2
+        cleanup_carryover_tmp
+    fi
+}
+
+restore_carryover_paths() {
+    [ -z "$CARRYOVER_TMP" ] && return 0
+    if [ -s "$CARRYOVER_TMP/carryover.tar" ]; then
+        if docker cp "$CARRYOVER_TMP/carryover.tar" "$CONTAINER:/opt/hamclock-backend/htdocs/tmp/" 2>/dev/null; then
+            echo "Staged carryover archive into new container."
+        else
+            echo "WARNING: failed to stage carryover archive into new container." >&2
+        fi
+    fi
+    cleanup_carryover_tmp
 }
 
 determine_host_hostname() {
