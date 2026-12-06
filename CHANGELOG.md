@@ -1,7 +1,6 @@
 # Open HamClock Backend Release Notes
 
 ## v2.0.26
-- preserve release-configured container paths (such as `hamclock-wx-cache`) across upgrades and pull updated images before container removal
 - update all docker images with latest base images
 - support Alpha-5 satellite catalog numbers
 - add SO-131
@@ -10,6 +9,8 @@
 - more logging to analyze huge pskr loads
 - use -w to whitelist IPs (e.g., proxy) for rate limits
 - ohb-proxy-daemon logs in container at /opt/hamclock-backend/logs
+- preserve selected container paths (such as `hamclock-wx-cache`) across upgrades
+- restore pulling updated images before container removal
 
 ## v2.0.25
 - probe dynamic endpoints more frequently since it's become lightweight
