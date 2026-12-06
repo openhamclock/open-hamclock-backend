@@ -1209,12 +1209,12 @@ determine_tag() {
 
     # second precedence
     # FUNCNAME is a stack of nested function calls
-    if [ -n "$CURRENT_TAG" -a ${FUNCNAME[3]} != upgrade_ohb ]; then
+    if [ -n "$CURRENT_TAG" ] && [[ ! " ${FUNCNAME[*]} " =~ " upgrade_ohb " ]]; then
         TAG=$CURRENT_TAG
 
     # third precedence
     elif [ -n "$GIT_TAG" ]; then 
-        if [ ${FUNCNAME[3]} == upgrade_ohb -a "$GIT_TAG" != "$OHB_MANAGER_VERSION" ]; then
+        if [[ " ${FUNCNAME[*]} " =~ " upgrade_ohb " ]] && [ "$GIT_TAG" != "$OHB_MANAGER_VERSION" ]; then
             echo
             echo "WARNING:"
             echo "         You are in a git repository on tag: '$GIT_TAG'"
