@@ -1,6 +1,7 @@
 # Open HamClock Backend Release Notes
 
 ## v2.0.26
+- preserve release-configured container paths (such as `hamclock-wx-cache`) across upgrades and pull updated images before container removal
 - update all docker images with latest base images
 - support Alpha-5 satellite catalog numbers
 - add SO-131
