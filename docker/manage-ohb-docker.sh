@@ -1094,10 +1094,12 @@ backup_carryover_paths() {
     [ -z "$existing_paths" ] && return 0
 
     CARRYOVER_TMP=$(mktemp -d) || return 1
-    if docker exec -i "$CONTAINER" tar -cpf - -C / -T - <<< "$existing_paths" > "$CARRYOVER_TMP/carryover.tar"; then
+    local tar_rc=0
+    docker exec -i "$CONTAINER" tar --warning=no-file-changed --warning=no-file-removed -cpf - -C / -T - <<< "$existing_paths" > "$CARRYOVER_TMP/carryover.tar" || tar_rc=$?
+    if [ $tar_rc -le 1 ] && [ -s "$CARRYOVER_TMP/carryover.tar" ]; then
         echo "Saved carryover paths."
     else
-        echo "WARNING: failed to archive carryover paths." >&2
+        echo "WARNING: failed to archive carryover paths (tar exit $tar_rc)." >&2
         cleanup_carryover_tmp
     fi
 }

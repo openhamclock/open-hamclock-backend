@@ -1,5 +1,8 @@
 # Open HamClock Backend Release Notes
 
+## Unreleased
+- tolerate in-flight file changes when archiving carryover paths during upgrade
+
 ## v2.0.26
 - update all docker images with latest base images
 - support Alpha-5 satellite catalog numbers
