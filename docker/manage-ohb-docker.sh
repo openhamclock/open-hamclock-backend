@@ -647,7 +647,7 @@ docker_compose_down() {
 }
 
 docker_compose_down_voacap_service() {
-    IFS= DOCKER_COMPOSE_YML=$( docker_compose_yml_tmpl_voacap_service )
+    DOCKER_COMPOSE_YML=$( docker_compose_yml_tmpl_voacap_service )
     docker compose -f <(echo "$DOCKER_COMPOSE_YML") down -v --remove-orphans
     RETVAL=$?
     return $RETVAL
@@ -1209,12 +1209,16 @@ determine_tag() {
 
     # second precedence
     # FUNCNAME is a stack of nested function calls
-    if [ -n "$CURRENT_TAG" ] && [[ ! " ${FUNCNAME[*]} " =~ " upgrade_ohb " ]]; then
+    local in_upgrade=false f
+    for f in "${FUNCNAME[@]}"; do
+        [ "$f" = "upgrade_ohb" ] && { in_upgrade=true; break; }
+    done
+    if [ -n "$CURRENT_TAG" ] && [ "$in_upgrade" = false ]; then
         TAG=$CURRENT_TAG
 
     # third precedence
     elif [ -n "$GIT_TAG" ]; then 
-        if [[ " ${FUNCNAME[*]} " =~ " upgrade_ohb " ]] && [ "$GIT_TAG" != "$OHB_MANAGER_VERSION" ]; then
+        if [ "$in_upgrade" = true ] && [ "$GIT_TAG" != "$OHB_MANAGER_VERSION" ]; then
             echo
             echo "WARNING:"
             echo "         You are in a git repository on tag: '$GIT_TAG'"
@@ -1300,7 +1304,7 @@ docker_compose_yml() {
     fi
 
     # compose file in $DOCKER_COMPOSE_YML
-    IFS= DOCKER_COMPOSE_YML=$( docker_compose_yml_tmpl )
+    DOCKER_COMPOSE_YML=$( docker_compose_yml_tmpl )
 }
 
 docker_compose_yml_tmpl() {
