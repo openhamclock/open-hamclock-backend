@@ -1,7 +1,11 @@
 # Open HamClock Backend Release Notes
 
-## Unreleased
+## v2.0.27
 - tolerate in-flight file changes when archiving carryover paths during upgrade
+- raise lighttpd server.max-fds to 8192 to prevent 504 connection-limit stalls under load
+- cache upstream DNS and raise FD/client limits in ohb-proxy-daemon to prevent event-loop stalls
+- move internal /server-status monitoring to unpublished port 8090
+- update pskr-mqtt-cache to 1.22 (4-char grid index, WAL checkpoint/stale-cache fixes, singleflight /spots coalescing, and SQLite-side CSV formatting)
 
 ## v2.0.26
 - update all docker images with latest base images

@@ -19,6 +19,7 @@ use strict;
 use warnings;
 
 use JSON;
+use Socket qw(getaddrinfo getnameinfo NI_NUMERICHOST AF_INET AF_INET6);
 use Mojolicious::Lite;
 use Mojo::UserAgent;
 
@@ -47,6 +48,44 @@ if (-d $pid_dir && -w $pid_dir) {
 
 my $pskr_host   = $ENV{PSKR_MQTT_CACHE_HOST} || 'pskr-mqtt-cache:5000';
 my $voacap_host = $ENV{VOACAP_SERVICE_HOST}  || 'voacap-service:8080';
+
+my $DNS_TTL = 60;
+my %dns_cache;
+
+sub resolve_hostport {
+    my ($hostport) = @_;
+    my $now = time();
+    my $entry = $dns_cache{$hostport};
+    return $entry->{resolved} if $entry && $now < $entry->{expires};
+
+    my ($host, $port) = $hostport =~ /^\[([^\]]+)\](?::(\d+))?$/ ? ($1, $2)
+                      : $hostport =~ /^([^:]+):(\d+)$/           ? ($1, $2)
+                      :                                             ($hostport, undef);
+
+    my $resolved_ip;
+    for my $family (AF_INET, AF_INET6) {
+        my ($err, @res) = getaddrinfo($host, '', { family => $family });
+        next if $err || !@res;
+        my ($gerr, $ip) = getnameinfo($res[0]->{addr}, NI_NUMERICHOST);
+        if (!$gerr && defined $ip) {
+            $resolved_ip = ($ip =~ /:/) ? "[$ip]" : $ip;
+            last;
+        }
+    }
+
+    if (defined $resolved_ip) {
+        my $resolved = defined($port) ? "$resolved_ip:$port" : $resolved_ip;
+        $dns_cache{$hostport} = { resolved => $resolved, expires => $now + $DNS_TTL };
+        return $resolved;
+    }
+
+    # Keep stale IP on transient DNS failure rather than hammering getaddrinfo
+    if ($entry) {
+        $entry->{expires} = $now + 5;
+        return $entry->{resolved};
+    }
+    return $hostport;
+}
 
 # Connection Pools for each upstream target
 my $ua_pskr = Mojo::UserAgent->new
@@ -209,7 +248,11 @@ sub proxy_request {
         $qs .= ($qs ? '&' : '') . "ohb-ssn=$ssn";
     }
 
-    my $url = "$endpoint?$qs";
+    my ($orig_hostport) = $endpoint =~ m{^https?://([^/]+)};
+    my $resolved_hostport = $orig_hostport ? resolve_hostport($orig_hostport) : $orig_hostport;
+    my $resolved_endpoint = $endpoint;
+    $resolved_endpoint =~ s{^(https?://)\Q$orig_hostport\E}{$1$resolved_hostport} if $orig_hostport;
+    my $url = "$resolved_endpoint?$qs";
 
     # Pick the appropriate UA with predefined timeouts
     my $ua = $is_band_conditions ? $ua_band
@@ -224,6 +267,7 @@ sub proxy_request {
 
     my $original_ua = $c->req->headers->user_agent // 'OHB-Proxy/1.0';
     my $tx = $ua->build_tx(GET => $url, {
+        ($orig_hostport ? ('Host' => $orig_hostport) : ()),
         'User-Agent' => $original_ua,
         'Connection' => 'close',
     });

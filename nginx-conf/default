@@ -60,7 +60,7 @@ server {
     client_max_body_size 1m;
     proxy_connect_timeout 5s;
 
-    # Never expose lighttpd's /server-status through the nginx proxy
+    # Never expose lighttpd's /server-status through the public server (monitoring uses port 8090 below)
     location = /server-status {
         deny all;
     }
@@ -218,6 +218,31 @@ server {
     }
 
     # Drop scanner/unknown paths at nginx without hitting lighttpd
+    location / {
+        return 404;
+    }
+}
+
+# Internal monitoring (Prometheus / lighttpd_exporter): port 8090 is not published, so only
+# containers on the Docker network reach it. Docker forwards outside IPv6 clients to published
+# ports with the gateway as their source, which an allow list on port 80/443 would let through.
+server {
+    listen 8090;
+    listen [::]:8090;
+
+    location = /server-status {
+        allow 127.0.0.1;
+        allow ::1;
+        allow 172.16.0.0/12;
+        allow 10.0.0.0/8;
+        allow fd00::/8;
+        deny all;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.0;
+        proxy_read_timeout 15s;
+    }
+
     location / {
         return 404;
     }
