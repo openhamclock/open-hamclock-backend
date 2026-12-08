@@ -74,7 +74,14 @@ cp /opt/hamclock-backend/docker/manage-ohb-docker.sh /opt/hamclock-backend/htdoc
 # start the background proxy daemon (raise soft FD limit inside runuser so PAM doesn't reset it to 1024;
 # if the hard limit is lower, fall back to the hard limit rather than failing to start)
 echo "Starting OHB Proxy Daemon ..."
-/usr/sbin/runuser -u www-data -- /bin/sh -c 'ulimit -n 8192 2>/dev/null || ulimit -n "$(ulimit -Hn)"; exec /usr/bin/perl /opt/hamclock-backend/scripts/ohb-proxy-daemon.pl daemon -m production -c 3000 -r 1 -l http://127.0.0.1:8081' &
+/usr/sbin/runuser -u www-data -- /bin/sh -c '
+    ulimit -n 8192 2>/dev/null || ulimit -n "$(ulimit -Hn)"
+    exec /usr/bin/perl /opt/hamclock-backend/scripts/ohb-proxy-daemon.pl daemon \
+        -m production \
+        -c 3000 \
+        -r 1 \
+        -l http://127.0.0.1:8081
+' &
 
 # start the web server
 echo "Starting lighttpd ..."
