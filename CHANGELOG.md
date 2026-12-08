@@ -2,6 +2,10 @@
 
 ## Unreleased
 - tolerate in-flight file changes when archiving carryover paths during upgrade
+- raise lighttpd server.max-fds to 8192 to prevent 504 connection-limit stalls under load
+- cache upstream DNS and raise FD/client limits in ohb-proxy-daemon to prevent event-loop stalls
+- allow internal Docker/localhost Prometheus scraping on /server-status
+- coalesce concurrent PSKR /spots cache misses in pskr-mqtt-cache to prevent reader-pool saturation
 
 ## v2.0.26
 - update all docker images with latest base images
