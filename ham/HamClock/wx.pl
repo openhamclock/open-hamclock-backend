@@ -52,6 +52,7 @@ my $UA = HTTP::Tiny->new(
 # duplicate upstream calls without needing a DB or daemon.
 my $CACHE_DIR = '/opt/hamclock-backend/cache/hamclock-wx-cache/';
 my $WX_TTL    = $ENV{'WX_CACHE_TTL'} // 600;   # 10 min: matches OWM/Open-Meteo update cadence
+my $OWM_MAX_PER_MIN = $ENV{'OWM_MAX_PER_MIN'} // 50; # keep OWM cache-miss calls below 60/min free tier
 my $TZ_TTL    = $ENV{'TZ_CACHE_TTL'} // 3600;  # 1 hr: DST offset doesn't change more often than this
 my $TZ_FAIL_BACKOFF = 60;                      # after a failed tz lookup, don't retry upstream for this many seconds
 
@@ -168,8 +169,10 @@ sub get_weather_cached {
         return;
     }
 
-    # Cache miss/stale: try live sources.
-    my $ok = $weather_apis{'openweathermap.org'}->{'func'}->($lat, $lng, $wx);
+    # Cache miss/stale: try live sources (gate OWM misses at $OWM_MAX_PER_MIN).
+    my $ok = 0;
+    $ok = $weather_apis{'openweathermap.org'}->{'func'}->($lat, $lng, $wx)
+        if owm_rate_allow();
     $ok = $weather_apis{'open-meteo.com'}->{'func'}->($lat, $lng, $wx) unless $ok;
 
     if ($ok) {
@@ -188,6 +191,30 @@ sub get_weather_cached {
             $wx->{_cache} = 'stale';
         }
     }
+}
+
+sub owm_rate_allow {
+    my $rate_file = "$CACHE_DIR/owm_rate.dat";
+    open my $fh, '+>>', $rate_file or return 0;
+    flock($fh, LOCK_EX) or do { close $fh; return 0; };
+    seek($fh, 0, 0);
+    my $line = <$fh> // '';
+    my ($cur_bucket, $count) = $line =~ /^(\d+)\s+(\d+)/ ? ($1, $2) : (0, 0);
+    my $bucket = int(time() / 60);
+    if ($cur_bucket != $bucket) {
+        $cur_bucket = $bucket;
+        $count = 0;
+    }
+    if ($count >= $OWM_MAX_PER_MIN) {
+        close $fh;
+        return 0;
+    }
+    $count++;
+    seek($fh, 0, 0);
+    truncate($fh, 0);
+    print $fh "$cur_bucket $count\n";
+    close $fh;
+    return 1;
 }
 
 # -------------------------

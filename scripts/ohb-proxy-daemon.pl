@@ -297,7 +297,7 @@ sub proxy_request {
             $c->res->message($tx->res->message);
             my $headers = $tx->res->headers->to_hash(1);
             for my $name (keys %$headers) {
-                next if $name =~ /^(Transfer-Encoding|Connection|Content-Length|Client-)/i;
+                next if $name =~ /^(Transfer-Encoding|Connection|Content-Length|Client-|Server)/i;
                 my $out_name = ($name =~ /^X-2Z-Lengths$/i) ? 'X-2Z-lengths' : $name;
                 my $values = $headers->{$name};
                 $values = [$values] unless ref $values eq 'ARRAY';
