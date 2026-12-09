@@ -55,12 +55,16 @@
 # ============================================================
 
 import json
+import os
+import tempfile
 import time
 import urllib.request
 from datetime import datetime, timezone
+from typing import List, Tuple
 
 URL = "https://services.swpc.noaa.gov/json/rtsw/rtsw_mag_1m.json"
 OUT = "/opt/hamclock-backend/htdocs/ham/HamClock/Bz/Bz.txt"
+TMP_DIR = "/opt/hamclock-backend/htdocs/tmp"
 
 BZBT_NV = 150          # 25 hours @ 10 minutes
 STEP = 600             # seconds
@@ -155,10 +159,22 @@ def main():
     # newest->oldest -> oldest->newest
     buffer.reverse()
 
-    with open(OUT, "w") as f:
-        f.write("# UNIX        Bx     By     Bz     Bt\n")
-        for t, bx, by, bz, bt in buffer:
-            f.write(f"{t:10d} {bx:8.2f} {by:8.2f} {bz:8.2f} {bt:8.2f}\n")
+    os.makedirs(TMP_DIR, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".bz-", dir=TMP_DIR)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write("# UNIX        Bx     By     Bz     Bt\n")
+            for t, bx, by, bz, bt in buffer:
+                f.write(f"{t:10d} {bx:8.2f} {by:8.2f} {bz:8.2f} {bt:8.2f}\n")
+        os.makedirs(os.path.dirname(OUT), exist_ok=True)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, OUT)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 if __name__ == "__main__":
