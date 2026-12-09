@@ -51,8 +51,8 @@ my $UA = HTTP::Tiny->new(
 # few seconds), so a coarse, short-TTL disk cache removes almost all
 # duplicate upstream calls without needing a DB or daemon.
 my $CACHE_DIR = '/opt/hamclock-backend/cache/hamclock-wx-cache/';
-my $WX_TTL    = $ENV{'WX_CACHE_TTL'} // 600;   # 10 min: matches OWM/Open-Meteo update cadence
-my $OWM_MAX_PER_MIN = $ENV{'OWM_MAX_PER_MIN'} // 50; # keep OWM cache-miss calls below 60/min free tier
+my $WX_TTL    = $ENV{'WX_CACHE_TTL'} // 1800;  # 30 min: boosts cache hit rate and matches HC polling
+my $OWM_MAX_PER_MIN = $ENV{'OWM_MAX_PER_MIN'} // 20; # keep OWM cache-miss calls under 1M/month (~23/min avg)
 my $TZ_TTL    = $ENV{'TZ_CACHE_TTL'} // 3600;  # 1 hr: DST offset doesn't change more often than this
 my $TZ_FAIL_BACKOFF = 60;                      # after a failed tz lookup, don't retry upstream for this many seconds
 
