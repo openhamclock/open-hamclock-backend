@@ -1,7 +1,8 @@
 #!/bin/bash
 
 THIS=$(basename $0)
-TMPFILE=$(mktemp /opt/hamclock-backend/cache/$THIS-XXXXX)
+TMPFILE=$(mktemp /opt/hamclock-backend/htdocs/tmp/$THIS-XXXXX)
+trap 'rm -f "$TMPFILE"' EXIT
 
 # URL and Paths
 URL="https://services.swpc.noaa.gov/text/drap_global_frequencies.txt"
@@ -34,9 +35,9 @@ if [ -f "$LAST_DATE_FILE" ]; then
             HEARTBEAT_ROW="$NOW $LAST_VALS"
             tail -n 439 "$OUTPUT" > "$TMPFILE"
             echo "$HEARTBEAT_ROW" >> "$TMPFILE"
-            cp "$TMPFILE" "$OUTPUT"
+            chmod 0644 "$TMPFILE"
+            mv -f "$TMPFILE" "$OUTPUT"
         fi
-        rm -f "$TMPFILE"
         exit 0
     fi
 fi
@@ -97,5 +98,5 @@ else
     sort -V -o $TMPFILE $TMPFILE
 fi
 
-cp "$TMPFILE" "$OUTPUT"
-rm -f "$TMPFILE"
+chmod 0644 "$TMPFILE"
+mv -f "$TMPFILE" "$OUTPUT"

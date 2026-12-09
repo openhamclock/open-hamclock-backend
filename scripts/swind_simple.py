@@ -66,7 +66,7 @@ from typing import List, Tuple
 
 URL = "https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json"
 OUT = "/opt/hamclock-backend/htdocs/ham/HamClock/solar-wind/swind-24hr.txt"
-TMP_DIR = "/opt/hamclock-backend/tmp"
+TMP_DIR = "/opt/hamclock-backend/htdocs/tmp"
 
 # 24h at ~1-minute cadence
 KEEP_N = 1440
@@ -187,8 +187,8 @@ def atomic_write(path: str, lines: List[str]) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.writelines(lines)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        shutil.move(tmp, path)
-        os.chmod(path, 0o644)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
     except Exception:
         try:
             os.unlink(tmp)

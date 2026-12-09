@@ -16,6 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import os
+import tempfile
 import time
 import pandas as pd
 import requests
@@ -23,6 +24,7 @@ from pathlib import Path
 
 URL = "https://services.swpc.noaa.gov/json/goes/primary/xrays-3-day.json"
 OUT = Path("/opt/hamclock-backend/htdocs/ham/HamClock/xray/xray.txt")
+TMP_DIR = Path("/opt/hamclock-backend/htdocs/tmp")
 
 # Upstream-health sidecar read by generate_status_json.sh.  Kept outside the xray/
 # data dir so it is not listed as a data product itself.
@@ -140,19 +142,29 @@ def main() -> None:
     if len(binned) > 150:
        binned = binned.iloc[-150:]
 
-    # Write output (CSI fixed columns)
+    # Write output (CSI fixed columns) atomically via htdocs/tmp
     OUT.parent.mkdir(parents=True, exist_ok=True)
-
-    with open(OUT, "w") as f:
-        for t, row in binned.iterrows():
-            # Column starts (1-based) matching CSI:
-            # year 1, month 7, day 9, hhmm 13, zero1 20, zero2 27, short 37, long 49
-            hhmm = t.strftime("%H%M")
-            f.write(
-                f"{t.year:4d}  {t.month:1d} {t.day:2d}  {hhmm:>4}   "
-                f"00000  00000     "
-                f"{row.short:8.2e}    {row.long:8.2e}\n"
-            )
+    TMP_DIR.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".xray-", dir=TMP_DIR)
+    try:
+        with os.fdopen(fd, "w") as f:
+            for t, row in binned.iterrows():
+                # Column starts (1-based) matching CSI:
+                # year 1, month 7, day 9, hhmm 13, zero1 20, zero2 27, short 37, long 49
+                hhmm = t.strftime("%H%M")
+                f.write(
+                    f"{t.year:4d}  {t.month:1d} {t.day:2d}  {hhmm:>4}   "
+                    f"00000  00000     "
+                    f"{row.short:8.2e}    {row.long:8.2e}\n"
+                )
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, OUT)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 if __name__ == "__main__":
     main()
