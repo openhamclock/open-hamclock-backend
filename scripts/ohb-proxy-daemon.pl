@@ -90,8 +90,8 @@ sub resolve_hostport {
 # Connection Pools for each upstream target
 my $ua_pskr = Mojo::UserAgent->new
     ->connect_timeout(8)
-    ->inactivity_timeout(12)
-    ->request_timeout(15)
+    ->inactivity_timeout(20)
+    ->request_timeout(25)
     ->max_redirects(0);
 
 my $ua_band = Mojo::UserAgent->new
@@ -261,7 +261,7 @@ sub proxy_request {
     # Keep lighttpd's connection open while upstream works (Mojo server default is 30s of silence)
     $c->inactivity_timeout(
           $is_band_conditions     ? 50
-        : $endpoint =~ /fetchPSK/ ? 20
+        : $endpoint =~ /fetchPSK/ ? 28
         :                           310
     );
 
