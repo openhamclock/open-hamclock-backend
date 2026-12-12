@@ -4,8 +4,16 @@
 - tolerate in-flight file changes when archiving carryover paths during upgrade
 - raise lighttpd server.max-fds to 8192 to prevent 504 connection-limit stalls under load
 - cache upstream DNS and raise FD/client limits in ohb-proxy-daemon to prevent event-loop stalls
+- raise PSKR proxy timeouts in ohb-proxy-daemon below nginx's 30s timeout
 - move internal /server-status monitoring to unpublished port 8090
-- update pskr-mqtt-cache to 1.22 (4-char grid index, WAL checkpoint/stale-cache fixes, singleflight /spots coalescing, and SQLite-side CSV formatting)
+- write swind, drap, xray, and Bz files atomically
+- gate OWM cache misses in wx.pl (20/min) and raise default weather cache TTL to 30m
+- raise nginx wx_global DoS ceiling to 1000r/m (burst 100)
+- update pskr-mqtt-cache to 1.22:
+  - add 4-char grid index
+  - fix WAL checkpoint and stale-cache handling
+  - add singleflight /spots coalescing
+  - format CSV responses in SQLite
 
 ## v2.0.26
 - update all docker images with latest base images
