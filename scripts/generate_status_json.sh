@@ -438,6 +438,53 @@ if [ -n "$BETA_VERSION" ]; then
 else
     BETA_LABEL="HamClocks on Beta (24h)"
 fi
+
+# ── Server Load % (5m CPU via Prometheus, fallback to /proc/loadavg) ─────────
+LOCAL_LOAD_PCT=""
+prom_cpu=$(curl -A "$UA" -sS --max-time "$QUERY_TIMEOUT" -G "$PROMETHEUS_URL" \
+    --data-urlencode 'query=round(100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100))' 2>/dev/null \
+    | jq -r '.data.result[0].value[1] // empty' 2>/dev/null)
+if [[ "$prom_cpu" =~ ^[0-9]+$ ]]; then
+    LOCAL_LOAD_PCT="$prom_cpu"
+elif [ -r /proc/loadavg ]; then
+    cores=$(nproc 2>/dev/null || echo 1)
+    [[ "$cores" =~ ^[0-9]+$ ]] && [ "$cores" -gt 0 ] || cores=1
+    LOCAL_LOAD_PCT=$(awk -v c="$cores" '{printf "%d", ($2 * 100 / c) + 0.5}' /proc/loadavg 2>/dev/null)
+fi
+if [[ "$LOCAL_LOAD_PCT" =~ ^[0-9]+$ ]] && [ "$LOCAL_LOAD_PCT" -gt 100 ]; then
+    LOCAL_LOAD_PCT=100
+fi
+
+LOAD_PCT="$LOCAL_LOAD_PCT"
+LOAD_TITLE=""
+if [[ "$LOCAL_LOAD_PCT" =~ ^[0-9]+$ ]]; then
+    LOAD_TITLE="Local: ${LOCAL_LOAD_PCT}%"
+fi
+if [ "$REMOTE_STATUS_SYNCED" -eq 1 ] && [ -n "${REMOTE_JSON:-}" ]; then
+    remote_load=$(echo "$REMOTE_JSON" | jq -r '.summary.load_pct // empty' 2>/dev/null)
+    if [[ "$remote_load" =~ ^[0-9]+$ ]]; then
+        if ! [[ "$LOAD_PCT" =~ ^[0-9]+$ ]] || [ "$remote_load" -gt "$LOAD_PCT" ]; then
+            LOAD_PCT="$remote_load"
+        fi
+        LOAD_TITLE="${LOAD_TITLE:+${LOAD_TITLE} | }${REMOTE_STATUS_HOST}: ${remote_load}%"
+    fi
+fi
+
+if [[ "$LOAD_PCT" =~ ^[0-9]+$ ]]; then
+    LOAD_DISPLAY="${LOAD_PCT}%"
+    if [ "$LOAD_PCT" -ge 85 ]; then
+        LOAD_COLOR="var(--stale)"
+    elif [ "$LOAD_PCT" -ge 60 ]; then
+        LOAD_COLOR="var(--warn)"
+    else
+        LOAD_COLOR="var(--ok)"
+    fi
+else
+    LOAD_DISPLAY="--"
+    LOAD_COLOR="var(--muted)"
+fi
+LOAD_JSON_VAL="${LOAD_PCT:-null}"
+LOCAL_LOAD_JSON_VAL="${LOCAL_LOAD_PCT:-null}"
 DYN_GENERATED=""
 DYN_AGE_SEC=0
 DYN_AVAILABLE=0
@@ -860,6 +907,8 @@ build_json() {
         printf '    "beta_version": "%s",\n'        "$BETA_VERSION"
         printf '    "beta_count_24h": %d,\n'        "$DYN_COUNT_BETA_24H"
         printf '    "count_beta_24h": %d,\n'        "$DYN_COUNT_BETA_24H"
+        printf '    "load_pct": %s,\n'              "$LOAD_JSON_VAL"
+        printf '    "local_load_pct": %s,\n'        "$LOCAL_LOAD_JSON_VAL"
         printf '    "total_files": %d\n'         "$(( DATA_TOTAL + SDO_TOTAL + MAP_TOTAL ))"
         printf '  },\n'
 
@@ -967,7 +1016,7 @@ cat << HTML_HEAD
     /* ── Summary bar ── */
     .summary {
       display: grid;
-      grid-template-columns: repeat(6, 1fr);
+      grid-template-columns: repeat(12, 1fr);
       border-bottom: 1px solid var(--border);
       background: var(--panel);
     }
@@ -990,16 +1039,23 @@ cat << HTML_HEAD
     .summary-item:has(.summary-link):hover .summary-label { color: var(--accent); }
 
     .summary-half {
-      grid-column: span 3;
+      grid-column: span 6;
     }
     .summary-half:nth-of-type(2n) {
       border-right: none;
     }
     .summary-third {
-      grid-column: span 2;
+      grid-column: span 4;
       border-bottom: none;
     }
     .summary-third:last-child {
+      border-right: none;
+    }
+    .summary-quarter {
+      grid-column: span 3;
+      border-bottom: none;
+    }
+    .summary-quarter:last-child {
       border-right: none;
     }
 
@@ -1183,7 +1239,7 @@ cat << HTML_HEAD
     }
     @media (max-width: 768px) {
       .summary  { grid-template-columns: 1fr; }
-      .summary-half, .summary-third {
+      .summary-half, .summary-third, .summary-quarter {
         grid-column: span 1;
         border-right: none;
         border-bottom: 1px solid var(--border);
@@ -1230,17 +1286,21 @@ cat << HTML_HEAD
     <a href="#maps" class="summary-link"><span class="summary-label">Map Files ($MAP_TOTAL)</span></a>
     <div class="summary-value">$(fmt_stat_summary "maps" "$MAP_FRESH" "$MAP_RECENT" "$MAP_AGED" "$MAP_STALE" "$MAP_STATIC")</div>
   </div>
-  <div class="summary-item summary-third">
+  <div class="summary-item summary-quarter">
     <span class="summary-label">Unique HamClocks (24h)</span>
     <div class="summary-value">${DYN_COUNT_24H}</div>
   </div>
-  <div class="summary-item summary-third">
+  <div class="summary-item summary-quarter">
     <span class="summary-label">${STABLE_LABEL}</span>
     <div class="summary-value">${DYN_COUNT_STABLE_24H}</div>
   </div>
-  <div class="summary-item summary-third">
+  <div class="summary-item summary-quarter">
     <span class="summary-label">${BETA_LABEL}</span>
     <div class="summary-value">${DYN_COUNT_BETA_24H}</div>
+  </div>
+  <div class="summary-item summary-quarter" title="${LOAD_TITLE}">
+    <span class="summary-label">Server Load</span>
+    <div class="summary-value" style="color: ${LOAD_COLOR}">${LOAD_DISPLAY}</div>
   </div>
 </div>
 
