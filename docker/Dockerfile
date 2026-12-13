@@ -40,6 +40,7 @@ COPY docker/package-list.txt /opt
 
 # Install prerequisites
 RUN apt update && \
+    apt upgrade -y && \
     apt install -y --no-install-recommends $(grep -v '^#' package-list.txt) && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* /opt/package-list.txt
