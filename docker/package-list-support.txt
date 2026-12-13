@@ -5,7 +5,7 @@
 #vim
 
 # packages required by hamclock-backend
-pipx
+python3-venv
 python3-pip
 python3-numpy
 zstd

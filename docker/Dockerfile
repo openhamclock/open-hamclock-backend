@@ -26,8 +26,9 @@ RUN apt update && \
     rm -Rf ohb-maps.tar.zst
 
 RUN pip install --root-user-action=ignore --break-system-packages global-land-mask && \
-    PIPX_HOME=/opt/pipx/sondehub pipx install sondehub && \
-    PIPX_HOME=/opt/pipx/sondehub pipx runpip sondehub uninstall -y setuptools
+    python3 -m venv /opt/pipx/sondehub/venvs/sondehub && \
+    /opt/pipx/sondehub/venvs/sondehub/bin/pip install --no-cache-dir --root-user-action=ignore sondehub && \
+    /opt/pipx/sondehub/venvs/sondehub/bin/pip uninstall -y --root-user-action=ignore pip setuptools
 
 #######################################################
 # Build the real image
