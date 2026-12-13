@@ -1,0 +1,27 @@
+name: Container Image Scan
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build image
+        env:
+          TAG: scan
+        run: ./docker/build-image.sh
+
+      - name: Scan image with Trivy
+        # Pinned to a commit, not a tag: trivy-action's tags were hijacked in March 2026.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: komacke/open-hamclock-backend:scan
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true   # fail only when a fix exists; Debian has many unfixed CVEs
+          exit-code: '1'
