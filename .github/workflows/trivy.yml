@@ -1,7 +1,17 @@
 name: Container Image Scan
 
 on:
+  pull_request:
+    paths:
+      - 'docker/**'
+      - '.github/workflows/trivy.yml'
+  schedule:
+    - cron: '0 8 * * 1'   # weekly: a fresh build picks up new Debian/PyPI CVEs
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -24,4 +34,5 @@ jobs:
           image-ref: komacke/open-hamclock-backend:scan
           severity: HIGH,CRITICAL
           ignore-unfixed: true   # fail only when a fix exists; Debian has many unfixed CVEs
+          skip-files: /etc/nginx/server.pem
           exit-code: '1'

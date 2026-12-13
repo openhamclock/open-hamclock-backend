@@ -25,8 +25,10 @@ RUN apt update && \
     tar -x --zstd -f ohb-maps.tar.zst -C ohb-maps --strip-components=1 maps/ && \
     rm -Rf ohb-maps.tar.zst
 
-RUN pip install --root-user-action=ignore --break-system-packages global-land-mask global_land_mask && \
-    PIPX_HOME=/opt/pipx/sondehub pipx install sondehub
+RUN pip install --root-user-action=ignore --break-system-packages global-land-mask && \
+    python3 -m venv /opt/pipx/sondehub/venvs/sondehub && \
+    /opt/pipx/sondehub/venvs/sondehub/bin/pip install --no-cache-dir --root-user-action=ignore sondehub && \
+    /opt/pipx/sondehub/venvs/sondehub/bin/pip uninstall -y --root-user-action=ignore pip setuptools
 
 #######################################################
 # Build the real image
@@ -70,7 +72,7 @@ RUN cd /opt/hamclock-backend && \
 
 # Install hamclock-backend
 COPY --exclude=**/__pycache__/ --exclude=**/__init__.py --from=build-support /usr/local/lib/python3.13/dist-packages/ /usr/local/lib/python3.13/dist-packages/
-COPY --exclude=**/__pycache__/ --from=build-support /opt/pipx/sondehub/ /opt/pipx/sondehub/
+COPY --exclude=**/__pycache__/ --from=build-support /opt/pipx/sondehub/venvs/sondehub/ /opt/pipx/sondehub/venvs/sondehub/
 COPY --exclude=docker/ohb-maps.tar.zst . /opt/hamclock-backend/
 RUN cd /opt/hamclock-backend && \
     mv  docker/run.sh /opt && \
