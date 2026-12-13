@@ -1,0 +1,23 @@
+name: Python Dependency Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Run pip-audit
+        run: |
+          pip install --no-cache-dir pip-audit
+          printf "sondehub\nglobal-land-mask\n" > /tmp/pip-requirements.txt
+          pip-audit -r /tmp/pip-requirements.txt

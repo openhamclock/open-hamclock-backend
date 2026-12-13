@@ -25,7 +25,7 @@ RUN apt update && \
     tar -x --zstd -f ohb-maps.tar.zst -C ohb-maps --strip-components=1 maps/ && \
     rm -Rf ohb-maps.tar.zst
 
-RUN pip install --break-system-packages global-land-mask global_land_mask && \
+RUN pip install --root-user-action=ignore --break-system-packages global-land-mask global_land_mask && \
     PIPX_HOME=/opt/pipx/sondehub pipx install sondehub
 
 #######################################################
