@@ -1,5 +1,13 @@
 # Open HamClock Backend Release Notes
 
+## Unreleased
+- add combined server load percentage to status page
+- add Trivy container scanning and pip-audit CI workflows (including wspr and voacap)
+- harden Docker images with `apt upgrade` and strip unused `sondehub` venv `pip`/`setuptools` and duplicate `global_land_mask`
+- update pskr-mqtt-cache:
+  - allow hyphens in callsign validation (e.g., SSIDs like `KC4AAA-2`)
+  - replace `orjson` with `jiter` and raise `fastapi`/`starlette`/`h11` dependency floors
+
 ## v2.0.27
 - tolerate in-flight file changes when archiving carryover paths during upgrade
 - raise lighttpd server.max-fds to 8192 to prevent 504 connection-limit stalls under load
