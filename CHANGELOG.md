@@ -2,8 +2,8 @@
 
 ## Unreleased
 - add combined server load percentage to status page
-- add Trivy container scanning and pip-audit CI workflows (including wspr and voacap)
-- harden Docker images with `apt upgrade` and strip unused `sondehub` venv `pip`/`setuptools` and duplicate `global_land_mask`
+- add Trivy container scanning and pip-audit CI workflows (including wspr, pskr, and voacap)
+- harden Docker images and strip unused `sondehub` venv `pip`/`setuptools` and duplicate `global_land_mask`
 - update pskr-mqtt-cache:
   - allow hyphens in callsign validation (e.g., SSIDs like `KC4AAA-2`)
   - replace `orjson` with `jiter` and raise `fastapi`/`starlette`/`h11` dependency floors
