@@ -50,6 +50,7 @@ DEFAULT_MAP_SIZES=all
 # voacap container will be disabled when not default
 DEFAULT_VOACAP_SERVICE_HOST=voacap-service:8080
 DEFAULT_VOACAP_MAX_CONCURRENT=4
+DEFAULT_VOACAP_QUEUE_WAIT_SECS=3
 # PSKR container disabled when not default
 DEFAULT_PSKR_MQTT_CACHE_HOST=pskr-mqtt-cache:5000
 DEFAULT_ALPHA_INSTALL="true"
@@ -160,12 +161,19 @@ main() {
 }
 
 get_compose_opts() {
-    while getopts ":a:c:C:e:h:k:l:m:n:p:r:s:t:v:w:" opt; do
+    while getopts ":a:c:C:e:h:k:l:m:n:p:q:r:s:t:v:w:" opt; do
         case $opt in
             C)
                 REQUESTED_VOACAP_MAX_CONCURRENT="$OPTARG"
                 if ! [[ "$REQUESTED_VOACAP_MAX_CONCURRENT" =~ ^[1-9][0-9]*$ ]]; then
                     echo "ERROR: -$opt option must be a positive integer"
+                    exit 1
+                fi
+                ;;
+            q)
+                REQUESTED_VOACAP_QUEUE_WAIT_SECS="$OPTARG"
+                if ! [[ "$REQUESTED_VOACAP_QUEUE_WAIT_SECS" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+                    echo "ERROR: -$opt option must be a non-negative number (seconds)"
                     exit 1
                 fi
                 ;;
@@ -319,6 +327,7 @@ The following arguments come after the command:
             -v: set voacap-service server host:port in ohb; "-" means this machine serves
             -w: trusted proxy IPs/CIDRs exempt from nginx rate limits (comma-separated; "-" clears)
             -C: maximum concurrent VOACAP calculations in voacap-service (default: 4)
+            -q: seconds a queued VOACAP map waits for a slot (default: 3; 0 = no wait)
 
 EOF
 }
@@ -351,6 +360,7 @@ STICKY_CERT_PATH="$CERT_PATH"
 STICKY_MAP_SIZES="$MAP_SIZES"
 STICKY_VOACAP_SERVICE_HOST="$VOACAP_SERVICE_HOST"
 STICKY_VOACAP_MAX_CONCURRENT="$VOACAP_MAX_CONCURRENT"
+STICKY_VOACAP_QUEUE_WAIT_SECS="$VOACAP_QUEUE_WAIT_SECS"
 STICKY_PSKR_MQTT_CACHE_HOST="$PSKR_MQTT_CACHE_HOST"
 STICKY_ALPHA_INSTALL="$ALPHA_INSTALL"
 STICKY_PROXY_MAPS="$PROXY_MAPS"
@@ -507,6 +517,7 @@ is_ohb_installed() {
         echo "  voacap-service:        '$STICKY_VOACAP_SERVICE_HOST'"
         if [ "$STICKY_VOACAP_SERVICE_HOST" == "$DEFAULT_VOACAP_SERVICE_HOST" -o "$STICKY_VOACAP_SERVICE_HOST" == "-" ]; then
             echo "  voacap max concurrent: '${STICKY_VOACAP_MAX_CONCURRENT:-$DEFAULT_VOACAP_MAX_CONCURRENT}'"
+            echo "  voacap queue wait:     '${STICKY_VOACAP_QUEUE_WAIT_SECS:-$DEFAULT_VOACAP_QUEUE_WAIT_SECS}s'"
         fi
         echo "  pskr-mqtt-cache:       '$STICKY_PSKR_MQTT_CACHE_HOST'"
         echo "  Alpha install:         '$STICKY_ALPHA_INSTALL'"
@@ -1173,6 +1184,21 @@ determine_voacap_max_concurrent() {
     fi
 }
 
+determine_voacap_queue_wait_secs() {
+    # first precedence: requested on command line
+    if [ -n "$REQUESTED_VOACAP_QUEUE_WAIT_SECS" ]; then
+        VOACAP_QUEUE_WAIT_SECS="$REQUESTED_VOACAP_QUEUE_WAIT_SECS"
+
+    # second precedence: sticky setting
+    elif [ -n "$STICKY_VOACAP_QUEUE_WAIT_SECS" ]; then
+        VOACAP_QUEUE_WAIT_SECS="$STICKY_VOACAP_QUEUE_WAIT_SECS"
+
+    # third precedence: default
+    else
+        VOACAP_QUEUE_WAIT_SECS="$DEFAULT_VOACAP_QUEUE_WAIT_SECS"
+    fi
+}
+
 determine_pskr_mqtt_cache_host() {
     # first precedence
     if [ -n "$REQUESTED_PSKR_MQTT_CACHE_HOST" ]; then
@@ -1284,6 +1310,7 @@ determine_all_vars() {
     determine_map_sizes
     determine_voacap_service_host
     determine_voacap_max_concurrent
+    determine_voacap_queue_wait_secs
     determine_pskr_mqtt_cache_host
     determine_alpha_install
     determine_proxy_maps
@@ -1420,6 +1447,7 @@ EOF
     environment:
       LOG_LEVEL: INFO
       VOACAP_MAX_CONCURRENT: "$VOACAP_MAX_CONCURRENT"
+      VOACAP_QUEUE_WAIT_SECS: "$VOACAP_QUEUE_WAIT_SECS"
     networks:
       - $OHB_NETWORK
     shm_size: "2gb"    # /dev/shm for fast VOACAP temp files
@@ -1468,6 +1496,7 @@ services:
     environment:
       LOG_LEVEL: INFO
       VOACAP_MAX_CONCURRENT: "${VOACAP_MAX_CONCURRENT:-$DEFAULT_VOACAP_MAX_CONCURRENT}"
+      VOACAP_QUEUE_WAIT_SECS: "${VOACAP_QUEUE_WAIT_SECS:-$DEFAULT_VOACAP_QUEUE_WAIT_SECS}"
     ports:
       - $REQUESTED_HTTP_PORT:8080
     shm_size: "2gb"    # /dev/shm for fast VOACAP temp files
