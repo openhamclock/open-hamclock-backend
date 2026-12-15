@@ -39,7 +39,6 @@ DEFAULT_TAG=$OHB_MANAGER_VERSION
 GIT_TAG=$(git describe --exact-match --tags 2>/dev/null)
 GIT_VERSION=$(git rev-parse --short HEAD 2>/dev/null)
 CONTAINER=${IMAGE_BASE##*/}
-VC_ALONE_CONTAINER=voacap-service-standalone
 DEFAULT_HTTP_PORT=:80
 DEFAULT_HTTPS_PORT=-
 DEFAULT_CERT_PATH=-
@@ -116,21 +115,7 @@ main() {
             docker_compose_up
             ;;
         down)
-            if [ "$2" == voacap-service ]; then
-                REQUESTED_PROJECT=$2
-                SAVE_STICKY_VARS=false
-                shift
-            elif [ "$1" == ohb ]; then
-                REQUESTED_PROJECT=$2
-                shift
-            else
-                REQUESTED_PROJECT=ohb
-            fi
-            if [ $REQUESTED_PROJECT == voacap-service ]; then
-                docker_compose_down_voacap_service
-            else
-                docker_compose_down
-            fi
+            docker_compose_down
             ;;
         generate-docker-compose)
             shift && get_compose_opts "$@"
@@ -654,13 +639,6 @@ docker_compose_down() {
         RETVAL=1
     fi
     
-    return $RETVAL
-}
-
-docker_compose_down_voacap_service() {
-    DOCKER_COMPOSE_YML=$( docker_compose_yml_tmpl_voacap_service )
-    docker compose -f <(echo "$DOCKER_COMPOSE_YML") down -v --remove-orphans
-    RETVAL=$?
     return $RETVAL
 }
 
@@ -1479,42 +1457,6 @@ networks:
 volumes:
   $OHB_HTDOCS_DVC:
     external: true
-EOF
-}
-
-docker_compose_yml_tmpl_voacap_service() {
-    [ -z "$REQUESTED_TAG" ] && REQUESTED_TAG=${VOACAP_SERVICE_TAG:-$DEFAULT_VOACAP_SERVICE_TAG}
-    [ -z "$REQUESTED_HTTP_PORT" ] && REQUESTED_HTTP_PORT=8080
-
-    cat<<EOF
-name: $VC_ALONE_CONTAINER
-services:
-  voacap-service:
-    image: komacke/voacap-service:$REQUESTED_TAG
-    container_name: $VC_ALONE_CONTAINER
-    restart: unless-stopped
-    environment:
-      LOG_LEVEL: INFO
-      VOACAP_MAX_CONCURRENT: "${VOACAP_MAX_CONCURRENT:-$DEFAULT_VOACAP_MAX_CONCURRENT}"
-      VOACAP_QUEUE_WAIT_SECS: "${VOACAP_QUEUE_WAIT_SECS:-$DEFAULT_VOACAP_QUEUE_WAIT_SECS}"
-    ports:
-      - $REQUESTED_HTTP_PORT:8080
-    shm_size: "2gb"    # /dev/shm for fast VOACAP temp files
-    mem_limit: "4gb"
-    tmpfs:
-      - /run:size=8m
-      - /tmp:size=32m
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-U", "OHB-HealthCheck/1.0", "-O-", "http://localhost:8080/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
 EOF
 }
 
