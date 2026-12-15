@@ -39,7 +39,6 @@ DEFAULT_TAG=$OHB_MANAGER_VERSION
 GIT_TAG=$(git describe --exact-match --tags 2>/dev/null)
 GIT_VERSION=$(git rev-parse --short HEAD 2>/dev/null)
 CONTAINER=${IMAGE_BASE##*/}
-VC_ALONE_CONTAINER=voacap-service-standalone
 DEFAULT_HTTP_PORT=:80
 DEFAULT_HTTPS_PORT=-
 DEFAULT_CERT_PATH=-
@@ -50,6 +49,7 @@ DEFAULT_MAP_SIZES=all
 # voacap container will be disabled when not default
 DEFAULT_VOACAP_SERVICE_HOST=voacap-service:8080
 DEFAULT_VOACAP_MAX_CONCURRENT=4
+DEFAULT_VOACAP_QUEUE_WAIT_SECS=3
 # PSKR container disabled when not default
 DEFAULT_PSKR_MQTT_CACHE_HOST=pskr-mqtt-cache:5000
 DEFAULT_ALPHA_INSTALL="true"
@@ -115,21 +115,7 @@ main() {
             docker_compose_up
             ;;
         down)
-            if [ "$2" == voacap-service ]; then
-                REQUESTED_PROJECT=$2
-                SAVE_STICKY_VARS=false
-                shift
-            elif [ "$1" == ohb ]; then
-                REQUESTED_PROJECT=$2
-                shift
-            else
-                REQUESTED_PROJECT=ohb
-            fi
-            if [ $REQUESTED_PROJECT == voacap-service ]; then
-                docker_compose_down_voacap_service
-            else
-                docker_compose_down
-            fi
+            docker_compose_down
             ;;
         generate-docker-compose)
             shift && get_compose_opts "$@"
@@ -160,12 +146,19 @@ main() {
 }
 
 get_compose_opts() {
-    while getopts ":a:c:C:e:h:k:l:m:n:p:r:s:t:v:w:" opt; do
+    while getopts ":a:c:C:e:h:k:l:m:n:p:q:r:s:t:v:w:" opt; do
         case $opt in
             C)
                 REQUESTED_VOACAP_MAX_CONCURRENT="$OPTARG"
                 if ! [[ "$REQUESTED_VOACAP_MAX_CONCURRENT" =~ ^[1-9][0-9]*$ ]]; then
                     echo "ERROR: -$opt option must be a positive integer"
+                    exit 1
+                fi
+                ;;
+            q)
+                REQUESTED_VOACAP_QUEUE_WAIT_SECS="$OPTARG"
+                if ! [[ "$REQUESTED_VOACAP_QUEUE_WAIT_SECS" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+                    echo "ERROR: -$opt option must be a non-negative number (seconds)"
                     exit 1
                 fi
                 ;;
@@ -319,6 +312,7 @@ The following arguments come after the command:
             -v: set voacap-service server host:port in ohb; "-" means this machine serves
             -w: trusted proxy IPs/CIDRs exempt from nginx rate limits (comma-separated; "-" clears)
             -C: maximum concurrent VOACAP calculations in voacap-service (default: 4)
+            -q: seconds a queued VOACAP map waits for a slot (default: 3; 0 = no wait)
 
 EOF
 }
@@ -351,6 +345,7 @@ STICKY_CERT_PATH="$CERT_PATH"
 STICKY_MAP_SIZES="$MAP_SIZES"
 STICKY_VOACAP_SERVICE_HOST="$VOACAP_SERVICE_HOST"
 STICKY_VOACAP_MAX_CONCURRENT="$VOACAP_MAX_CONCURRENT"
+STICKY_VOACAP_QUEUE_WAIT_SECS="$VOACAP_QUEUE_WAIT_SECS"
 STICKY_PSKR_MQTT_CACHE_HOST="$PSKR_MQTT_CACHE_HOST"
 STICKY_ALPHA_INSTALL="$ALPHA_INSTALL"
 STICKY_PROXY_MAPS="$PROXY_MAPS"
@@ -507,6 +502,7 @@ is_ohb_installed() {
         echo "  voacap-service:        '$STICKY_VOACAP_SERVICE_HOST'"
         if [ "$STICKY_VOACAP_SERVICE_HOST" == "$DEFAULT_VOACAP_SERVICE_HOST" -o "$STICKY_VOACAP_SERVICE_HOST" == "-" ]; then
             echo "  voacap max concurrent: '${STICKY_VOACAP_MAX_CONCURRENT:-$DEFAULT_VOACAP_MAX_CONCURRENT}'"
+            echo "  voacap queue wait:     '${STICKY_VOACAP_QUEUE_WAIT_SECS:-$DEFAULT_VOACAP_QUEUE_WAIT_SECS}s'"
         fi
         echo "  pskr-mqtt-cache:       '$STICKY_PSKR_MQTT_CACHE_HOST'"
         echo "  Alpha install:         '$STICKY_ALPHA_INSTALL'"
@@ -643,13 +639,6 @@ docker_compose_down() {
         RETVAL=1
     fi
     
-    return $RETVAL
-}
-
-docker_compose_down_voacap_service() {
-    DOCKER_COMPOSE_YML=$( docker_compose_yml_tmpl_voacap_service )
-    docker compose -f <(echo "$DOCKER_COMPOSE_YML") down -v --remove-orphans
-    RETVAL=$?
     return $RETVAL
 }
 
@@ -1173,6 +1162,21 @@ determine_voacap_max_concurrent() {
     fi
 }
 
+determine_voacap_queue_wait_secs() {
+    # first precedence: requested on command line
+    if [ -n "$REQUESTED_VOACAP_QUEUE_WAIT_SECS" ]; then
+        VOACAP_QUEUE_WAIT_SECS="$REQUESTED_VOACAP_QUEUE_WAIT_SECS"
+
+    # second precedence: sticky setting
+    elif [ -n "$STICKY_VOACAP_QUEUE_WAIT_SECS" ]; then
+        VOACAP_QUEUE_WAIT_SECS="$STICKY_VOACAP_QUEUE_WAIT_SECS"
+
+    # third precedence: default
+    else
+        VOACAP_QUEUE_WAIT_SECS="$DEFAULT_VOACAP_QUEUE_WAIT_SECS"
+    fi
+}
+
 determine_pskr_mqtt_cache_host() {
     # first precedence
     if [ -n "$REQUESTED_PSKR_MQTT_CACHE_HOST" ]; then
@@ -1284,6 +1288,7 @@ determine_all_vars() {
     determine_map_sizes
     determine_voacap_service_host
     determine_voacap_max_concurrent
+    determine_voacap_queue_wait_secs
     determine_pskr_mqtt_cache_host
     determine_alpha_install
     determine_proxy_maps
@@ -1420,6 +1425,7 @@ EOF
     environment:
       LOG_LEVEL: INFO
       VOACAP_MAX_CONCURRENT: "$VOACAP_MAX_CONCURRENT"
+      VOACAP_QUEUE_WAIT_SECS: "$VOACAP_QUEUE_WAIT_SECS"
     networks:
       - $OHB_NETWORK
     shm_size: "2gb"    # /dev/shm for fast VOACAP temp files
@@ -1451,41 +1457,6 @@ networks:
 volumes:
   $OHB_HTDOCS_DVC:
     external: true
-EOF
-}
-
-docker_compose_yml_tmpl_voacap_service() {
-    [ -z "$REQUESTED_TAG" ] && REQUESTED_TAG=${VOACAP_SERVICE_TAG:-$DEFAULT_VOACAP_SERVICE_TAG}
-    [ -z "$REQUESTED_HTTP_PORT" ] && REQUESTED_HTTP_PORT=8080
-
-    cat<<EOF
-name: $VC_ALONE_CONTAINER
-services:
-  voacap-service:
-    image: komacke/voacap-service:$REQUESTED_TAG
-    container_name: $VC_ALONE_CONTAINER
-    restart: unless-stopped
-    environment:
-      LOG_LEVEL: INFO
-      VOACAP_MAX_CONCURRENT: "${VOACAP_MAX_CONCURRENT:-$DEFAULT_VOACAP_MAX_CONCURRENT}"
-    ports:
-      - $REQUESTED_HTTP_PORT:8080
-    shm_size: "2gb"    # /dev/shm for fast VOACAP temp files
-    mem_limit: "4gb"
-    tmpfs:
-      - /run:size=8m
-      - /tmp:size=32m
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-U", "OHB-HealthCheck/1.0", "-O-", "http://localhost:8080/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
 EOF
 }
 
