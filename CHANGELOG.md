@@ -7,6 +7,8 @@
 - update pskr-mqtt-cache:
   - allow hyphens in callsign validation (e.g., SSIDs like `KC4AAA-2`)
   - replace `orjson` with `jiter` and raise `fastapi`/`starlette`/`h11` dependency floors
+- new bounded VOACAP wait queue (smooths brief overlaps before falling back to watermarked maps)
+- add `-q` option in `manage-ohb-docker.sh` to configure `VOACAP_QUEUE_WAIT_SECS`
 
 ## v2.0.27
 - tolerate in-flight file changes when archiving carryover paths during upgrade
