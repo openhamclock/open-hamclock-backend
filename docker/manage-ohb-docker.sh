@@ -1376,7 +1376,8 @@ EOF
     logging:
       options:
         max-size: "50m"
-        max-file: "3"
+        max-file: "5"
+        compress: "true"
     depends_on:
       web:
         condition: service_healthy
@@ -1408,7 +1409,8 @@ EOF
     logging:
       options:
         max-size: "50m"
-        max-file: "3"
+        max-file: "5"
+        compress: "true"
     depends_on:
       web:
         condition: service_healthy
@@ -1436,8 +1438,9 @@ EOF
       - /tmp:size=2048m
     logging:
       options:
-        max-size: "10m"
-        max-file: "2"
+        max-size: "50m"
+        max-file: "5"
+        compress: "true"
 
 EOF
     fi  
