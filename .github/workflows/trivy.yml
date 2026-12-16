@@ -5,8 +5,6 @@ on:
     paths:
       - 'docker/**'
       - '.github/workflows/trivy.yml'
-  schedule:
-    - cron: '0 8 * * 1'   # weekly: a fresh build picks up new Debian/PyPI CVEs
   workflow_dispatch:
 
 concurrency:
