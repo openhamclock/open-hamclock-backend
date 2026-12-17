@@ -42,3 +42,12 @@ jobs:
           ignore-unfixed: true   # fail only when a fix exists; Debian has many unfixed CVEs
           skip-files: /etc/nginx/server.pem
           exit-code: '1'
+
+      - name: Report all CVEs in released image (non-blocking)
+        if: ${{ !cancelled() && steps.image.outputs.ref != '' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.image.outputs.ref }}
+          ignore-unfixed: false
+          skip-files: /etc/nginx/server.pem
+          exit-code: '0'
