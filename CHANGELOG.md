@@ -1,6 +1,6 @@
 # Open HamClock Backend Release Notes
 
-## Unreleased
+## v2.1.0
 - add combined server load percentage to status page
 - add Trivy container scanning and pip-audit CI workflows (including wspr, pskr, and voacap)
 - harden Docker images and strip unused `sondehub` venv `pip`/`setuptools` and duplicate `global_land_mask`
@@ -9,6 +9,8 @@
   - replace `orjson` with `jiter` and raise `fastapi`/`starlette`/`h11` dependency floors
 - new bounded VOACAP wait queue (smooths brief overlaps before falling back to watermarked maps)
 - add `-q` option in `manage-ohb-docker.sh` to configure `VOACAP_QUEUE_WAIT_SECS`
+- increased docker logs retention
+- switch version numbering to use commonly accepted third digit for bug-only changes
 
 ## v2.0.27
 - tolerate in-flight file changes when archiving carryover paths during upgrade
