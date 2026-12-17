@@ -149,7 +149,20 @@ Once added as a signing key, GitHub will mark your releases, tags, and commits w
 
 ---
 
-## 8. License
+## 8. Upgrade Window Best Practices
+
+For a ~10-minute upgrade window on a running OHB server, the best sweet spot in any hour is **`:40–:49`** or **`:45–:54`** (anywhere in **`:31–:59`** is clear), based on [scripts/crontab](scripts/crontab):
+
+- **Zero less-than-hourly jobs:** All 16 jobs that run less frequently than hourly fire in the first half of the hour (`:00–:30`), leaving `:31–:59` completely clear.
+- **Buffer on both sides:** Starting around `:40–:45` gives a 10–15 minute buffer after `update_tropo_maps.sh` (`30 */3 * * *`) and finishes before the `:00` burst (8 less-than-hourly jobs).
+- **Avoid:** **`:00–:30`** (especially **`:00`**, plus `:05`, `:07`, `:15`, `:20`, `:25`, and `:30`).
+- **Startup priming:** [docker/one-time-scripts.sh](docker/one-time-scripts.sh) re-runs `update_versions.pl` and the infrequent cache-priming scripts automatically when the new container starts, and hourly/sub-hourly jobs self-heal on their next tick.
+
+This is a soft preference rather than critical—any missed jobs will eventually run and catch up on their next scheduled cron tick.
+
+---
+
+## 9. License
 
 Copyright (C) 2026 Open HamClock Backend (OHB) Contributors
 
