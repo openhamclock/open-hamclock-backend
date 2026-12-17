@@ -10,6 +10,7 @@
 - new bounded VOACAP wait queue (smooths brief overlaps before falling back to watermarked maps)
 - add `-q` option in `manage-ohb-docker.sh` to configure `VOACAP_QUEUE_WAIT_SECS`
 - increased docker logs retention
+- switch version numbering to use commonly accepted third digit for bug-only changes
 
 ## v2.0.27
 - tolerate in-flight file changes when archiving carryover paths during upgrade
