@@ -503,6 +503,8 @@ sub open_meteo {
     my $p = $UA->get($base_url.$get_lat_lng.$get_params.$get_units);
     if ($p->{success}) {
         my $pd = eval { decode_json($p->{content}) };
+        # 200 without data is still a failure, else -999 would replace good cache
+        return 0 unless ref($pd) eq 'HASH' && defined $pd->{current}->{temperature_2m};
         $wx->{temperature_c}    = val($pd->{current}->{temperature_2m});
         $wx->{humidity_percent} = val($pd->{current}->{relative_humidity_2m});
         $wx->{dewpoint}         = val($pd->{current}->{dew_point_2m});
@@ -529,6 +531,8 @@ sub open_weather {
     my $p = $UA->get($base_url.$get_lat_lng.$get_api.$get_params);
     if ($p->{success}) {
         my $pd = eval { decode_json($p->{content}) };
+        # 200 without data is still a failure, else -999 would replace good cache
+        return 0 unless ref($pd) eq 'HASH' && defined $pd->{main}->{temp};
         $wx->{city}             = $pd->{name} // "";
         $wx->{temperature_c}    = val($pd->{main}->{temp});
         $wx->{humidity_percent} = val($pd->{main}->{humidity});
