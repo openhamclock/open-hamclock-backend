@@ -22,6 +22,8 @@ use JSON::PP;
 use Fcntl qw(:flock);
 use File::Path qw(make_path);
 use File::Basename qw(dirname);
+use POSIX qw(tzset strftime);
+use Time::Local qw(timegm);
 
 my %weather_apis = (
     'weather.gov' => {
@@ -51,10 +53,12 @@ my $UA = HTTP::Tiny->new(
 # few seconds), so a coarse, short-TTL disk cache removes almost all
 # duplicate upstream calls without needing a DB or daemon.
 my $CACHE_DIR = '/opt/hamclock-backend/cache/hamclock-wx-cache/';
-my $WX_TTL    = $ENV{'WX_CACHE_TTL'} // 1800;  # 30 min: boosts cache hit rate and matches HC polling
+my $WX_TTL    = $ENV{'WX_CACHE_TTL'} // 3600;  # 60 min: boosts cache hit rate and reduces upstream load
 my $OWM_MAX_PER_MIN = $ENV{'OWM_MAX_PER_MIN'} // 20; # keep OWM cache-miss calls under 1M/month (~23/min avg)
-my $TZ_TTL    = $ENV{'TZ_CACHE_TTL'} // 3600;  # 1 hr: DST offset doesn't change more often than this
+my $TZ_TTL    = $ENV{'TZ_CACHE_TTL'} // 3600;  # 1 hr fallback TTL when only numeric offset is cached
+my $TZ_IANA_TTL = $ENV{'TZ_IANA_CACHE_TTL'} // (30 * 86400); # 30 days when IANA zone + zoneinfo are available
 my $TZ_FAIL_BACKOFF = 60;                      # after a failed tz lookup, don't retry upstream for this many seconds
+my $OM_FAIL_BACKOFF = $ENV{'OPEN_METEO_FAIL_BACKOFF'} // 120; # after Open-Meteo 429, pause retries so window can reset
 
 # -------------------------
 # Barometer trend config
@@ -125,10 +129,6 @@ my %wx = (
 # -------------------------
 if (defined $lat && defined $lng && looks_like_coord($lat) && looks_like_coord($lng)) {
 
-    # Timezone: try DST-aware sources in order, fall back to longitude approximation.
-    # approx_timezone_seconds() is intentionally last -- it has no DST awareness.
-    $wx{timezone} = get_timezone_secs($lat, $lng);
-
     if ($ENV{HTTP_X_RATE_LIMITED} || $ENV{RATE_LIMITED}) {
         # Rate limited by Nginx: do not call upstream APIs.
         # Use stale cache if available, otherwise serve default values.
@@ -144,6 +144,9 @@ if (defined $lat && defined $lng && looks_like_coord($lat) && looks_like_coord($
         # Weather: serve from cache if fresh; otherwise fetch and repopulate cache.
         get_weather_cached($lat, $lng, \%wx);
     }
+
+    # Timezone: run after weather so OWM's DST-aware offset can refresh tz cache for free.
+    $wx{timezone} = get_timezone_secs($lat, $lng);
 
     # Barometer trend: like timezone, this is computed fresh every request
     # (not tied to $WX_TTL) since it's just a local file read/append, not an
@@ -170,9 +173,12 @@ sub get_weather_cached {
     }
 
     # Cache miss/stale: try live sources (gate OWM misses at $OWM_MAX_PER_MIN).
+    # For US coordinates, try weather.gov before Open-Meteo to preserve Open-Meteo quota.
     my $ok = 0;
     $ok = $weather_apis{'openweathermap.org'}->{'func'}->($lat, $lng, $wx)
         if owm_rate_allow();
+    $ok = $weather_apis{'weather.gov'}->{'func'}->($lat, $lng, $wx)
+        if !$ok && is_us_coord($lat, $lng);
     $ok = $weather_apis{'open-meteo.com'}->{'func'}->($lat, $lng, $wx) unless $ok;
 
     if ($ok) {
@@ -255,7 +261,12 @@ sub get_timezone_secs {
     my ($lat, $lng) = @_;
 
     my $file = cache_key('tz', $lat, $lng);
-    my $cached = cache_get($file, $TZ_TTL);
+    my $cached = cache_get($file, $TZ_IANA_TTL);
+    if ($cached && $cached->{iana}) {
+        my $off = _offset_from_iana($cached->{iana});
+        return $off if defined $off;
+    }
+    $cached = cache_get($file, $TZ_TTL);
     return $cached->{offset} if $cached && defined $cached->{offset};
 
     # Last known good offset, any age. A stale DST-aware offset is far better
@@ -263,6 +274,10 @@ sub get_timezone_secs {
     # DST period. Used whenever a live lookup is skipped or fails.
     my $stale_offset = sub {
         my $s = cache_get($file, 2**31);
+        if ($s && $s->{iana}) {
+            my $off = _offset_from_iana($s->{iana});
+            return $off if defined $off;
+        }
         return ($s && defined $s->{offset}) ? $s->{offset} : undef;
     };
 
@@ -278,6 +293,11 @@ sub get_timezone_secs {
     flock($lock, LOCK_EX) if open($lock, '>>', "$file.lock");
 
     # Another request may have filled the cache while we waited for the lock.
+    $cached = cache_get($file, $TZ_IANA_TTL);
+    if ($cached && $cached->{iana}) {
+        my $off = _offset_from_iana($cached->{iana});
+        return $off if defined $off;
+    }
     $cached = cache_get($file, $TZ_TTL);
     return $cached->{offset} if $cached && defined $cached->{offset};
 
@@ -285,13 +305,15 @@ sub get_timezone_secs {
     my $failfile = cache_key('tzfail', $lat, $lng);
     unless (cache_get($failfile, $TZ_FAIL_BACKOFF)) {
         # 1. Open-Meteo timezone API -- free, no key, returns IANA name + utc_offset_seconds (DST-aware)
-        my $tz = _tz_open_meteo($lat, $lng);
+        my ($tz, $iana) = _tz_open_meteo($lat, $lng);
 
         # 2. TimeZoneDB -- free tier, key optional, returns DST-aware offset
         $tz = _tz_timezonedb($lat, $lng) unless defined $tz;
 
         if (defined $tz) {
-            cache_set($file, { offset => $tz });
+            my %entry = (offset => $tz);
+            $entry{iana} = $iana if $iana;
+            cache_set($file, \%entry);
             return $tz;
         }
 
@@ -308,18 +330,37 @@ sub get_timezone_secs {
     return approx_timezone_seconds($lng);
 }
 
+sub _offset_from_iana {
+    my ($iana) = @_;
+    return undef unless $iana && $iana =~ m{^[A-Za-z0-9_/+.-]+$} && -f "/usr/share/zoneinfo/$iana";
+    my $now = time();
+    my $prev_tz = $ENV{TZ};
+    $ENV{TZ} = $iana;
+    tzset();
+    my @lt = localtime($now);
+    if (defined $prev_tz) { $ENV{TZ} = $prev_tz; } else { delete $ENV{TZ}; }
+    tzset();
+    return timegm($lt[0], $lt[1], $lt[2], $lt[3], $lt[4], $lt[5]) - $now;
+}
+
 # Open-Meteo timezone endpoint: completely free, no API key required.
-# Returns utc_offset_seconds which is DST-aware (reflects current wall-clock offset).
+# Returns (utc_offset_seconds, iana_timezone) which is DST-aware.
 sub _tz_open_meteo {
     my ($lat, $lng) = @_;
+    return () if openmeteo_backed_off();
+    my $key = $weather_apis{'open-meteo.com'}->{'apikey'} // '';
     my $url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lng"
-            . "&timezone=auto&forecast_days=0&hourly=temperature_2m&forecast_hours=1";
+            . "&timezone=auto&forecast_days=0&hourly=temperature_2m&forecast_hours=1"
+            . ($key ? "&apikey=$key" : "");
     my $resp = $UA->get($url);
-    return undef unless $resp->{success};
+    if (!$resp->{success}) {
+        openmeteo_note_429() if ($resp->{status} // 0) == 429;
+        return ();
+    }
     my $data = eval { decode_json($resp->{content}) };
-    return undef if $@ || ref($data) ne 'HASH';
-    return undef unless defined $data->{utc_offset_seconds};
-    return int($data->{utc_offset_seconds});
+    return () if $@ || ref($data) ne 'HASH';
+    return () unless defined $data->{utc_offset_seconds};
+    return (int($data->{utc_offset_seconds}), $data->{timezone});
 }
 
 # TimeZoneDB free tier: returns DST-aware offset.
@@ -434,58 +475,70 @@ sub pressure_history_set {
 sub weather_gov {
     my ($lat, $lng, $wx) = @_;
     my $p = $UA->get("https://api.weather.gov/points/$lat,$lng");
-    if ($p->{success}) {
-        my $pd = eval { decode_json($p->{content}) };
+    return 0 unless $p->{success};
+    my $pd = eval { decode_json($p->{content}) };
+    return 0 unless $pd && $pd->{properties};
 
-        if ($pd && $pd->{properties}) {
+    my $rl = $pd->{properties}->{relativeLocation}->{properties};
+    $wx->{city} = $rl->{city} if $rl && $rl->{city};
 
-            # City from relativeLocation
-            my $rl = $pd->{properties}->{relativeLocation}->{properties};
-            $wx->{city} = $rl->{city} if $rl && $rl->{city};
+    my $stations_url = $pd->{properties}->{observationStations} or return 0;
+    my $s = $UA->get($stations_url);
+    return 0 unless $s->{success};
+    my $sd = eval { decode_json($s->{content}) };
+    return 0 unless $sd && ref($sd->{features}) eq 'ARRAY';
 
-            # Stations URL
-            my $stations_url = $pd->{properties}->{observationStations};
-            my $s = $UA->get($stations_url);
+    for my $station (@{ $sd->{features} }) {
+        my $stationIdentifier = $station->{properties}->{stationIdentifier} or next;
+        my $o = $UA->get(
+            "https://api.weather.gov/stations/$stationIdentifier/observations/latest"
+        );
+        next unless $o->{success};
+        my $od = eval { decode_json($o->{content}) };
+        my $obs = $od && $od->{properties} or next;
 
-            if ($s->{success}) {
-                my $sd = eval { decode_json($s->{content}) };
-                for my $station (@{ $sd->{features} }) {
-                    if ($station->{properties}->{stationIdentifier}) {
-                        my $stationIdentifier = $station->{properties}->{stationIdentifier};
-                        my $o = $UA->get(
-                            "https://api.weather.gov/stations/$stationIdentifier/observations/latest"
-                        );
+        my $temp = val($obs->{temperature}->{value});
+        next if $temp == -999;
 
-                        if ($o->{success}) {
-                            my $od = eval { decode_json($o->{content}) };
-                            my $p = $od->{properties};
+        $wx->{temperature_c}    = $temp;
+        $wx->{humidity_percent} = val($obs->{relativeHumidity}->{value});
+        $wx->{dewpoint}         = val($obs->{dewpoint}->{value});
+        $wx->{dewpoint}         = calculate_dew_point($wx->{temperature_c}, $wx->{humidity_percent})
+            if $wx->{dewpoint} == -999;
 
-                            $wx->{temperature_c}    = val($p->{temperature}->{value});
-                            $wx->{humidity_percent} = val($p->{relativeHumidity}->{value});
-                            $wx->{dewpoint}         = val($p->{dewpoint}->{value});
-                            $wx->{dewpoint}         = calculate_dew_point($wx->{temperature_c}, $wx->{humidity_percent});
-                            $wx->{wind_speed_mps}   = val($p->{windSpeed}->{value});
-                            $wx->{wind_dir_name}    = deg_to_cardinal(val($p->{windDirection}->{value}));
-
-                            if (defined $p->{seaLevelPressure}->{value}) {
-                                $wx->{pressure_hPa} =
-                                    sprintf("%.0f", $p->{seaLevelPressure}->{value} / 100);
-                            }
-
-                            $wx->{conditions}  = $p->{textDescription} // "";
-                            $wx->{clouds}      = $p->{textDescription} // "";
-                            $wx->{attribution} = $weather_apis{'weather.gov'}->{'attrib'};
-                            last;
-                        }
-                    }
-                }
-            }
+        my $wspd = $obs->{windSpeed}->{value};
+        if (defined $wspd) {
+            my $unit = $obs->{windSpeed}->{unitCode} // '';
+            $wspd = $wspd / 3.6 if $unit =~ /km_h-1/;
+            $wx->{wind_speed_mps} = val($wspd);
         }
+        $wx->{wind_dir_name} = deg_to_cardinal(val($obs->{windDirection}->{value}));
+
+        if (defined $obs->{seaLevelPressure}->{value}) {
+            $wx->{pressure_hPa} = sprintf("%.0f", $obs->{seaLevelPressure}->{value} / 100);
+        }
+
+        $wx->{conditions}  = $obs->{textDescription} // "";
+        $wx->{clouds}      = $obs->{textDescription} // "";
+        $wx->{attribution} = $weather_apis{'weather.gov'}->{'attrib'};
+        return 1;
     }
+    return 0;
+}
+
+sub openmeteo_backed_off {
+    return cache_get("$CACHE_DIR/openmeteo_backoff.json", $OM_FAIL_BACKOFF) ? 1 : 0;
+}
+
+sub openmeteo_note_429 {
+    cache_set("$CACHE_DIR/openmeteo_backoff.json", { ts => time() });
+    warn "WX: open-meteo rate limited (429), backing off ${OM_FAIL_BACKOFF}s\n";
 }
 
 sub open_meteo {
     my ($lat, $lng, $wx) = @_;
+    return 0 if openmeteo_backed_off();
+
     my $base_url = "https://api.open-meteo.com/v1/forecast";
     my $get_lat_lng = "?latitude=$lat&longitude=$lng";
     my $get_params =
@@ -498,9 +551,11 @@ sub open_meteo {
             .",dew_point_2m"
             .",cloud_cover"
             ;
-    my $get_units ="&wind_speed_unit=ms";
+    my $get_units = "&wind_speed_unit=ms";
+    my $key = $weather_apis{'open-meteo.com'}->{'apikey'} // '';
+    my $get_key = $key ? "&apikey=$key" : "";
 
-    my $p = $UA->get($base_url.$get_lat_lng.$get_params.$get_units);
+    my $p = $UA->get($base_url.$get_lat_lng.$get_params.$get_units.$get_key);
     if ($p->{success}) {
         my $pd = eval { decode_json($p->{content}) };
         $wx->{temperature_c}    = val($pd->{current}->{temperature_2m});
@@ -514,9 +569,25 @@ sub open_meteo {
         $wx->{attribution} = $weather_apis{'open-meteo.com'}->{'attrib'};
         return 1;
     } else {
-        $wx->{conditions} = $p->{reason};
+        openmeteo_note_429() if ($p->{status} // 0) == 429;
         return 0;
     }
+}
+
+sub owm_daily_inc {
+    my $daily_file = "$CACHE_DIR/owm_daily.dat";
+    open my $fh, '+>>', $daily_file or return;
+    flock($fh, LOCK_EX) or do { close $fh; return; };
+    seek($fh, 0, 0);
+    my $line = <$fh> // '';
+    my $today = strftime('%Y-%m-%d', gmtime());
+    my ($cur_day, $count) = $line =~ /^(\d{4}-\d{2}-\d{2})\s+(\d+)/ ? ($1, $2) : ('', 0);
+    $count = 0 if $cur_day ne $today;
+    $count++;
+    seek($fh, 0, 0);
+    truncate($fh, 0);
+    print $fh "$today $count\n";
+    close $fh;
 }
 
 sub open_weather {
@@ -526,6 +597,7 @@ sub open_weather {
     my $get_api = "&appid=$weather_apis{'openweathermap.org'}->{'apikey'}";
     my $get_params = "&units=metric";
 
+    owm_daily_inc();
     my $p = $UA->get($base_url.$get_lat_lng.$get_api.$get_params);
     if ($p->{success}) {
         my $pd = eval { decode_json($p->{content}) };
@@ -540,13 +612,19 @@ sub open_weather {
         $wx->{pressure_hPa}     = val($pd->{main}->{sea_level});
         $wx->{attribution}      = $weather_apis{'openweathermap.org'}->{'attrib'};
 
-        # OWM returns a DST-aware timezone offset -- prefer it over our lookup
+        # OWM returns a DST-aware timezone offset -- prefer it and refresh tz cache for free
         if (defined $pd->{timezone}) {
             $wx->{timezone} = int($pd->{timezone});
+            my $tz_file = cache_key('tz', $lat, $lng);
+            my $prev = cache_get($tz_file, 2**31);
+            my %entry = (offset => $wx->{timezone});
+            $entry{iana} = $prev->{iana} if $prev && $prev->{iana};
+            cache_set($tz_file, \%entry);
         }
 
         return 1;
     } else {
+        warn "WX: openweathermap failed: " . ($p->{status} // '?') . " " . ($p->{reason} // '') . "\n";
         return 0;
     }
 }
@@ -555,20 +633,17 @@ sub open_weather {
 # Cache helpers
 # -------------------------
 
-# Round lat/lng to 0.1 degree (~11km) so nearby/duplicate requests share a
-# cache entry. This is finer than typical station spacing, so it doesn't
-# meaningfully reduce accuracy.
+# Round lat/lng to 0.2 degree (~22km) so nearby/duplicate requests share a
+# cache entry without meaningfully reducing accuracy.
 sub cache_key {
     my ($prefix, $lat, $lng) = @_;
-    my $rlat = sprintf("%.1f", $lat + 0);
-    my $rlng = sprintf("%.1f", $lng + 0);
-    # "_" as separator (never appears in a formatted number) avoids a
-    # visually-ambiguous "--" run for negative coordinates, e.g.
-    # wx_46.9_-96.8.json instead of wx-46.9--96.8.json. Purely cosmetic:
-    # the old "-"-joined form was already collision-free since %.1f always
-    # yields exactly one digit after the decimal point, so the separator's
-    # position was never actually ambiguous to the code -- only to a human
-    # skimming `ls`.
+    my $round02 = sub {
+        my $v = shift() + 0;
+        my $r = int($v * 5 + ($v >= 0 ? 0.5 : -0.5)) / 5;
+        return sprintf("%.1f", $r + 0);
+    };
+    my $rlat = $round02->($lat);
+    my $rlng = $round02->($lng);
     return "${CACHE_DIR}/${prefix}_${rlat}_${rlng}.json";
 }
 
@@ -630,8 +705,19 @@ sub deg_to_cardinal {
     return $d[int((($deg % 360)+22.5)/45)%8];
 }
 
+# Rough bounding box for US states + territories covered by api.weather.gov.
+sub is_us_coord {
+    my ($lat, $lng) = @_;
+    return 1 if $lat >= 24 && $lat <= 50 && $lng >= -125 && $lng <= -66;   # CONUS
+    return 1 if $lat >= 51 && $lat <= 72 && $lng >= -179 && $lng <= -129;  # Alaska
+    return 1 if $lat >= 18 && $lat <= 23 && $lng >= -161 && $lng <= -154;  # Hawaii
+    return 1 if $lat >= 17 && $lat <= 19 && $lng >= -68  && $lng <= -64;   # PR/USVI
+    return 0;
+}
+
 sub calculate_dew_point {
     my ($temp_c, $humidity) = @_;
+    return -999 if !defined($temp_c) || !defined($humidity) || $temp_c == -999 || $humidity <= 0;
     my $a = 17.27;
     my $b = 237.7;
     my $alpha = (($a * $temp_c) / ($b + $temp_c)) + log($humidity/100.0);
