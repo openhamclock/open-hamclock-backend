@@ -1,5 +1,14 @@
 # Open HamClock Backend Release Notes
 
+## Unreleased
+- improve `wx.pl` weather/timezone caching and upstream rate-limit resilience:
+  - cache IANA timezone names (30-day TTL with local DST calculation) and refresh `tz` cache from OWM responses
+  - add US `weather.gov` fallback before Open-Meteo and MET Norway as last-resort source
+  - add Open-Meteo `429` backoff, optional `OPEN_METEO_API_KEY`, and guard against empty `200` replies overwriting cached weather
+  - raise default `WX_CACHE_TTL` to 60m, coarsen `cache_key()` to `0.2°`, track daily OWM calls (`owm_daily.dat`), and prune stale `hamclock-wx-cache` files on upgrade
+  - run `update_world_wx.py` hourly instead of every 2 minutes
+- raise nginx `wx_per_ip` DoS ceiling to `120r/m` (`burst=40`) for shared NAT/CGNAT
+
 ## v2.1.0
 - add combined server load percentage to status page
 - add Trivy container scanning and pip-audit CI workflows (including wspr, pskr, and voacap)
