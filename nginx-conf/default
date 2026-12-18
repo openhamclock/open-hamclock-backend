@@ -14,8 +14,8 @@ map $is_trusted_client $limit_key {
 
 # Global DoS ceiling for weather endpoint (wx.pl enforces 20/min on actual OWM cache misses)
 limit_req_zone "global_wx" zone=wx_global:1m rate=1000r/m;
-# 2. Per-client limit (10 requests/min per IP) to prevent any single client from monopolizing quota
-limit_req_zone $limit_key zone=wx_per_ip:10m rate=10r/m;
+# 2. Per-IP DoS ceiling (120 requests/min per IP; wx.pl handles upstream rate limits itself)
+limit_req_zone $limit_key zone=wx_per_ip:10m rate=120r/m;
 
 # Per-IP rate & connection limits (sized for 6-15 HamClocks behind one NAT IP booting together)
 limit_req_zone $limit_key zone=global_per_ip:10m rate=30r/s;
@@ -66,7 +66,7 @@ server {
 
     # Rate limit /ham/HamClock/wx.pl: fair-share per client and global safety ceiling
     location = /ham/HamClock/wx.pl {
-        limit_req zone=wx_per_ip burst=8 nodelay;
+        limit_req zone=wx_per_ip burst=40 nodelay;
         limit_req zone=wx_global burst=100 nodelay;
         error_page 429 = @wx_rate_limited;
 
