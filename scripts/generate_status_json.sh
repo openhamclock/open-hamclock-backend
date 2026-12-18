@@ -1351,7 +1351,7 @@ $(build_dynamic_rows)
   <div class="section-header">
     <div class="section-icon"></div>
     <span class="section-title">Data Products ($DATA_TOTAL)</span>
-    <span class="section-path">${DATA_DIR}/{$(IFS=,; echo "${DATA_SUBDIRS[*]}")}</span>
+    <span class="section-path">/ham/HamClock/{$(IFS=,; echo "${DATA_SUBDIRS[*]}")}</span>
   </div>
   <table>
     <thead>
@@ -1377,7 +1377,7 @@ cat << HTML_SDO
   <div class="section-header">
     <div class="section-icon sdo-icon"></div>
     <span class="section-title">SDO ($SDO_TOTAL)</span>
-    <span class="section-path">${SDO_DIR}</span>
+    <span class="section-path">/ham/HamClock/SDO</span>
   </div>
   <table>
     <thead>
@@ -1403,7 +1403,7 @@ cat << HTML_MAPS
   <div class="section-header">
     <div class="section-icon maps-icon"></div>
     <span class="section-title">Maps ($MAP_TOTAL)</span>
-    <span class="section-path">${MAPS_DIR}</span>
+    <span class="section-path">/ham/HamClock/maps</span>
   </div>
   <table>
     <thead>
