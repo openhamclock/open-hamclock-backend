@@ -31,6 +31,14 @@ runuser_wrapper() {
 # always be sure logrotate has been primed
 wrapper /etc/cron.daily/logrotate
 
+# prune stale wx cache entries carried over across upgrades
+WX_CACHE=/opt/hamclock-backend/cache/hamclock-wx-cache
+if [ -d "$WX_CACHE" ]; then
+    wrapper find "$WX_CACHE" -maxdepth 1 \( -name 'tzfail_*.json' -o -name 'tz_*.json.lock' -o -name 'ptrend_*.json' \) -mtime +1 -delete
+    wrapper find "$WX_CACHE" -maxdepth 1 -name 'wx_*.json' -mtime +14 -delete
+    wrapper find "$WX_CACHE" -maxdepth 1 -name 'tz_*.json' -mtime +30 -delete
+fi
+
 # reload fw files
 runuser_wrapper $SCRIPTS/update_versions.pl
 
