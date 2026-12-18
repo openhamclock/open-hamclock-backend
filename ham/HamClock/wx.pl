@@ -514,12 +514,22 @@ sub weather_gov {
         }
         $wx->{wind_dir_name} = deg_to_cardinal(val($obs->{windDirection}->{value}));
 
-        if (defined $obs->{seaLevelPressure}->{value}) {
-            $wx->{pressure_hPa} = sprintf("%.0f", $obs->{seaLevelPressure}->{value} / 100);
+        my $pres = $obs->{seaLevelPressure}->{value} // $obs->{barometricPressure}->{value};
+        if (defined $pres) {
+            $wx->{pressure_hPa} = sprintf("%.0f", $pres / 100);
         }
 
-        $wx->{conditions}  = $obs->{textDescription} // "";
-        $wx->{clouds}      = $obs->{textDescription} // "";
+        my $desc = $obs->{textDescription} // "";
+        if ($desc eq "" && ref($obs->{cloudLayers}) eq 'ARRAY' && @{$obs->{cloudLayers}}) {
+            my %nws_clouds = (
+                CLR => 'Clear', SKC => 'Clear', FEW => 'Few Clouds',
+                SCT => 'Partly Cloudy', BKN => 'Mostly Cloudy', OVC => 'Overcast',
+            );
+            my $amt = $obs->{cloudLayers}[0]{amount} // "";
+            $desc = $nws_clouds{$amt} // $amt;
+        }
+        $wx->{conditions}  = $desc;
+        $wx->{clouds}      = $desc;
         $wx->{attribution} = $weather_apis{'weather.gov'}->{'attrib'};
         return 1;
     }
