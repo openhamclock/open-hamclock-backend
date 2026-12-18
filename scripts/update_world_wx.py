@@ -29,7 +29,7 @@ grid points — so named cities always have the freshest data.
 Environment variables:
     OPEN_METEO_API_KEY         Optional. Commercial Open-Meteo API key.
     OPEN_METEO_BATCH_SIZE      Points per batch HTTP request. Default: 50
-    OPEN_METEO_BATCHES_PER_RUN Batches per cron invocation. Default: 4 (200 pts/run, ~20 min full refresh)
+    OPEN_METEO_BATCHES_PER_RUN Batches per cron invocation. Default: 4 (200 pts/run, ~7 h full refresh with hourly cron)
     OPEN_METEO_SLEEP           Seconds to sleep between batch requests. Default: 1.0
     WORLDWX_OUT                Output wx.txt path.
                                Default: /opt/hamclock-backend/htdocs/ham/HamClock/worldwx/wx.txt

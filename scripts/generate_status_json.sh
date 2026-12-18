@@ -229,7 +229,7 @@ get_thresholds() {
 
     # Per-category thresholds: echo "fresh_sec recent_sec aged_sec"
     case "$category" in
-        Bz|ONTA|worldwx)                       echo "$THRESH_BZ_ONTA_WX" ;;
+        Bz|ONTA)                               echo "$THRESH_BZ_ONTA_WX" ;;
         balloons)                              echo "$THRESH_BALLOONS"   ;;
         drap|solar-wind)                       echo "$THRESH_DRAP_WIND"  ;;
         xray)                                  echo "$THRESH_XRAY"       ;;
@@ -242,7 +242,7 @@ get_thresholds() {
         activenets)                            echo "$THRESH_ACTIVENETS" ;;
         contests)                              echo "$THRESH_CONTESTS"   ;;
         cty|dxpeds)                            echo "$THRESH_CTY_DX"     ;;
-        map)                                   echo "$THRESH_MAP"        ;;
+        map|worldwx)                           echo "$THRESH_MAP"        ;;
         marine)                                echo "$THRESH_MARINE"     ;;
         fires)                                 echo "$THRESH_FIRES"      ;;
         firewx)                                echo "$THRESH_FIREWX"     ;;

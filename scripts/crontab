@@ -66,7 +66,8 @@ LANG=C
 
 */2 * * * *    $SCRIPTS/cron-wrapper.sh $VENV/bin/python3 $SCRIPTS/poll_activenets.py
 
-*/2 * * * *    $SCRIPTS/cron-wrapper.sh $VENV/bin/python3 $SCRIPTS/update_world_wx.py
+# 200 points/run hourly = 4800/day, to leave wx.pl a share of Open-Meteo's free 10000/day
+7 * * * *      $SCRIPTS/cron-wrapper.sh $VENV/bin/python3 $SCRIPTS/update_world_wx.py
 
 5 */8 * * *    $SCRIPTS/cron-wrapper.sh $SCRIPTS/gen_contest-calendar.sh
 

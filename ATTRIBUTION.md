@@ -5,6 +5,7 @@
 - NASA for [SDO](https://sdo.gsfc.nasa.gov/) and [STEREO](https://stereo.gsfc.nasa.gov/) images
 - [SILSO](https://www.sidc.be)
 - [OpenMeteo](https://open-meteo.com/)
+- [MET Norway](https://api.met.no/), weather data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - National Research Council Canada [10.7 cm solar flux](https://www.spaceweather.gc.ca/forecast-prevision/solar-solaire/solarflux/sx-en.php) data
 - [HamWeekly.com](https://hamweekly.com/)
 - [OpenWeatherMap](https://openweathermap.org/)

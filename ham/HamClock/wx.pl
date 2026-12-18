@@ -24,6 +24,7 @@ use File::Path qw(make_path);
 use File::Basename qw(dirname);
 use POSIX qw(tzset strftime);
 use Time::Local qw(timegm);
+use IO::Uncompress::Gunzip qw(gunzip);
 
 my %weather_apis = (
     'weather.gov' => {
@@ -37,6 +38,9 @@ my %weather_apis = (
         'func' => \&open_weather,
         'attrib' => 'openweathermap.org',
         'apikey' => $ENV{'OPEN_WEATHER_API_KEY'} // "",
+    }, 'met.no' => {
+        'func' => \&met_no,
+        'attrib' => 'MET Norway',
     },
 );
 
@@ -180,6 +184,7 @@ sub get_weather_cached {
     $ok = $weather_apis{'weather.gov'}->{'func'}->($lat, $lng, $wx)
         if !$ok && is_us_coord($lat, $lng);
     $ok = $weather_apis{'open-meteo.com'}->{'func'}->($lat, $lng, $wx) unless $ok;
+    $ok = $weather_apis{'met.no'}->{'func'}->($lat, $lng, $wx) unless $ok;
 
     if ($ok) {
         # Cache everything needed to reconstruct the response, but not the
@@ -190,7 +195,7 @@ sub get_weather_cached {
         delete $to_cache{pressure_chg};
         cache_set($file, \%to_cache);
     } else {
-        # Both live sources failed -- serve stale cache instead of -999s if we have it.
+        # All live sources failed -- serve stale cache instead of -999s if we have it.
         my $stale = cache_get($file, 2**31);
         if ($stale) {
             %$wx = (%$wx, %$stale);
@@ -586,6 +591,41 @@ sub open_meteo {
     }
 }
 
+# MET Norway: worldwide, no key. Terms (https://api.met.no/doc/TermsOfService) require a
+# User-Agent with a contact, gzip, at most 4 decimals and under 20 requests/s in total.
+sub met_no {
+    my ($lat, $lng, $wx) = @_;
+    my $backoff = "$CACHE_DIR/metno_backoff.json";
+    return 0 if cache_get($backoff, 600);
+
+    my $url = sprintf("https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%.2f&lon=%.2f", $lat, $lng);
+    my $p = $UA->get($url, { headers => {
+        'user-agent'      => 'OpenHamClockBackend/1.0 https://github.com/openhamclock/open-hamclock-backend',
+        'accept-encoding' => 'gzip',
+    } });
+    if (!$p->{success}) {
+        warn "WX: met.no failed: $p->{status} $p->{reason}\n";
+        cache_set($backoff, { ts => time() }) if $p->{status} == 403 || $p->{status} == 429;
+        return 0;
+    }
+
+    gunzip(\$p->{content} => \my $json) or return 0;    # passes plain text through
+    my $now = eval { decode_json($json)->{properties}->{timeseries}->[0]->{data} };
+    my $d = eval { $now->{instant}->{details} };
+    return 0 unless ref($d) eq 'HASH' && defined $d->{air_temperature};
+
+    $wx->{temperature_c}    = val($d->{air_temperature});
+    $wx->{humidity_percent} = val($d->{relative_humidity});
+    $wx->{dewpoint}         = calculate_dew_point($wx->{temperature_c}, $wx->{humidity_percent});
+    $wx->{wind_speed_mps}   = val($d->{wind_speed});
+    $wx->{wind_dir_name}    = deg_to_cardinal($d->{wind_from_direction});
+    $wx->{clouds}           = val($d->{cloud_area_fraction});
+    $wx->{conditions}       = get_metno_description($now->{next_1_hours}->{summary}->{symbol_code} // "");
+    $wx->{pressure_hPa}     = val($d->{air_pressure_at_sea_level});
+    $wx->{attribution}      = $weather_apis{'met.no'}->{'attrib'};
+    return 1;
+}
+
 sub owm_daily_inc {
     my $daily_file = "$CACHE_DIR/owm_daily.dat";
     open my $fh, '+>>', $daily_file or return;
@@ -760,4 +800,20 @@ sub get_wmo_description {
     return 'Snow Showers'    if $code >= 85 && $code <= 86;
     return 'Thunderstorm'    if $code >= 95 && $code <= 99;
     return 'Unknown Code';
+}
+
+# met.no symbol codes are compound, e.g. lightrainshowers_day or heavysnowandthunder
+sub get_metno_description {
+    my ($code) = @_;
+    return 'Thunderstorm'    if $code =~ /thunder/;
+    return 'Sleet'           if $code =~ /sleet/;
+    return 'Snow Showers'    if $code =~ /snowshowers/;
+    return 'Snow'            if $code =~ /snow/;
+    return 'Rain Showers'    if $code =~ /rainshowers/;
+    return 'Rain'            if $code =~ /rain/;
+    return 'Foggy'           if $code =~ /fog/;
+    return 'Clear'           if $code =~ /^clearsky/;
+    return 'Partly Cloudy'   if $code =~ /^(fair|partlycloudy)/;
+    return 'Cloudy'          if $code =~ /^cloudy/;
+    return '';
 }
