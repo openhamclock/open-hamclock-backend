@@ -58,6 +58,7 @@ my $UA = HTTP::Tiny->new(
 # duplicate upstream calls without needing a DB or daemon.
 my $CACHE_DIR = '/opt/hamclock-backend/cache/hamclock-wx-cache/';
 my $WX_TTL    = $ENV{'WX_CACHE_TTL'} // 3600;  # 60 min: boosts cache hit rate and reduces upstream load
+my $METNO_TTL = $ENV{'METNO_CACHE_TTL'} // 10800; # 3 hr: matches MET Norway rest-of-world polling guideline
 my $OWM_MAX_PER_MIN = $ENV{'OWM_MAX_PER_MIN'} // 20; # keep OWM cache-miss calls under 1M/month (~23/min avg)
 my $TZ_TTL    = $ENV{'TZ_CACHE_TTL'} // 3600;  # 1 hr fallback TTL when only numeric offset is cached
 my $TZ_IANA_TTL = $ENV{'TZ_IANA_CACHE_TTL'} // (30 * 86400); # 30 days when IANA zone + zoneinfo are available
@@ -170,6 +171,11 @@ sub get_weather_cached {
     my $file = cache_key('wx', $lat, $lng);
 
     my $cached = cache_get($file, $WX_TTL);
+    if (!$cached) {
+        my $metno_cached = cache_get($file, $METNO_TTL);
+        $cached = $metno_cached
+            if $metno_cached && ($metno_cached->{attribution} // '') eq 'MET Norway';
+    }
     if ($cached) {
         %$wx = (%$wx, %$cached);
         $wx->{_cache} = 'hit';
@@ -177,14 +183,15 @@ sub get_weather_cached {
     }
 
     # Cache miss/stale: try live sources (gate OWM misses at $OWM_MAX_PER_MIN).
-    # For US coordinates, try weather.gov before Open-Meteo to preserve Open-Meteo quota.
+    # For US coordinates, try weather.gov first; prefer MET Norway over Open-Meteo
+    # so Open-Meteo quota stays reserved for update_world_wx.py and TZ lookups.
     my $ok = 0;
     $ok = $weather_apis{'openweathermap.org'}->{'func'}->($lat, $lng, $wx)
         if owm_rate_allow();
     $ok = $weather_apis{'weather.gov'}->{'func'}->($lat, $lng, $wx)
         if !$ok && is_us_coord($lat, $lng);
-    $ok = $weather_apis{'open-meteo.com'}->{'func'}->($lat, $lng, $wx) unless $ok;
     $ok = $weather_apis{'met.no'}->{'func'}->($lat, $lng, $wx) unless $ok;
+    $ok = $weather_apis{'open-meteo.com'}->{'func'}->($lat, $lng, $wx) unless $ok;
 
     if ($ok) {
         # Cache everything needed to reconstruct the response, but not the
