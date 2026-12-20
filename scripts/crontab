@@ -138,3 +138,6 @@ LANG=C
 */15 * * * *    $SCRIPTS/cron-wrapper.sh $VENV/bin/python3 $SCRIPTS/fetch_fires.py
 */5 * * * *    $SCRIPTS/cron-wrapper.sh $VENV/bin/python3 $SCRIPTS/fetch_firewx_warnings.py
 */30 * * * *    $SCRIPTS/cron-wrapper.sh $VENV/bin/python3 $SCRIPTS/fetch_quakes.py
+
+# delete diagnostic logs older than 7 days (-mtime +6 = > 168h in GNU find)
+15 2 * * *     [ -d $BASE/upload-diags ] && find $BASE/upload-diags -maxdepth 1 -type f -name 'dl-*.txt' -mtime +6 -delete
