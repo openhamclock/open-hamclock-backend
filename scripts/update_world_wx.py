@@ -29,7 +29,7 @@ grid points — so named cities always have the freshest data.
 Environment variables:
     OPEN_METEO_API_KEY         Optional. Commercial Open-Meteo API key.
     OPEN_METEO_BATCH_SIZE      Points per batch HTTP request. Default: 50
-    OPEN_METEO_BATCHES_PER_RUN Batches per cron invocation. Default: 4 (200 pts/run, ~7 h full refresh with hourly cron)
+    OPEN_METEO_BATCHES_PER_RUN Batches per cron invocation. Default: 6 (300 pts/run, ~5 h full refresh with hourly cron)
     OPEN_METEO_SLEEP           Seconds to sleep between batch requests. Default: 1.0
     WORLDWX_OUT                Output wx.txt path.
                                Default: /opt/hamclock-backend/htdocs/ham/HamClock/worldwx/wx.txt
@@ -95,7 +95,7 @@ CACHE_JSON = os.path.join(TMP_DIR, "cache.json")
 STATE_JSON = os.path.join(TMP_DIR, "state.json")
 
 BATCH_SIZE      = int(os.environ.get("OPEN_METEO_BATCH_SIZE", "50"))
-BATCHES_PER_RUN = int(os.environ.get("OPEN_METEO_BATCHES_PER_RUN", os.environ.get("OWM_REQS_PER_RUN", "4")))
+BATCHES_PER_RUN = int(os.environ.get("OPEN_METEO_BATCHES_PER_RUN", os.environ.get("OWM_REQS_PER_RUN", "6")))
 SLEEP_BETWEEN   = float(os.environ.get("OPEN_METEO_SLEEP", os.environ.get("OWM_SLEEP", "1.0")))
 MAX_TRIES       = int(os.environ.get("OPEN_METEO_RETRIES", "3"))
 BACKOFF_START   = float(os.environ.get("OPEN_METEO_BACKOFF_START", "2.0"))
