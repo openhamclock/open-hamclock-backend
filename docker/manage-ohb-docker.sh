@@ -18,9 +18,9 @@
 # at release time, this value is set to the tagged release
 OHB_MANAGER_VERSION=edge
 # tags to use
-DEFAULT_VOACAP_SERVICE_TAG=1.23
-DEFAULT_PSKR_MQTT_CACHE_TAG=1.23
-DEFAULT_WSPR_LIVE_CACHE_TAG=1.6
+DEFAULT_VOACAP_SERVICE_TAG=1.24
+DEFAULT_PSKR_MQTT_CACHE_TAG=1.24
+DEFAULT_WSPR_LIVE_CACHE_TAG=1.7
 
 GITHUB_LATEST_RELEASE_URL="https://api.github.com/repos/openhamclock/open-hamclock-backend/releases/latest"
 OHB_HTDOCS_DVC=ohb-htdocs
