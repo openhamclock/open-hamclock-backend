@@ -35,6 +35,7 @@ else
 fi
 
 tmp=""
+failed=0
 cleanup() {
     [ -n "$tmp" ] && rm -f "$tmp" || true
 }
@@ -46,18 +47,24 @@ for f in "${files[@]}"; do
 
     # Keep rules in sync with logrotate/nginx.logrotate.
     # User-Agent chipid is intentionally retained (pseudonymized) for hamclock_logparse.py.
-    gzip -dc "$f" \
+    if ! gzip -dc "$f" \
         | "${ip_filter[@]}" \
         | sed -E \
             -e 's/([?&]((of|by)?call|spotter)=)[^& "]+/\1N0CALL/gi' \
             -e 's/([?&](of|by)?grid=[A-Ra-r]{2}[0-9]{2})[A-Xa-x]{2}[0-9]{2}/\1aa00/gi' \
             -e 's/([?&](of|by)?grid=[A-Ra-r]{2}[0-9]{2})[A-Xa-x]{2}/\1aa/gi' \
-            -e 's/([?&]comment=)[^& "]+/\1REDACTED/gi' \
+            -e 's/([?&](comment|ip)=)[^& "]+/\1REDACTED/gi' \
             -e 's|(diagnostic-logs/dl-[0-9]+-)[^/[:space:]"]+-[0-9]+(\.txt)|\1anon-0\2|gi' \
             -e ':frac' \
-            -e 's/([?&]((tx|rx)_)?(lat|lng|lon)=[+-]?[0-9]+\.0*)[1-9]/\10/gi' \
+            -e 's/([?&]((tx|rx)_?)?(lat|lng|lon)=[+-]?[0-9]+\.0*)[1-9]/\10/gi' \
             -e 't frac' \
-        | gzip > "$tmp"
+        | gzip > "$tmp"; then
+        echo "Warning: failed to rescrub corrupt archive, skipping: $f" >&2
+        rm -f "$tmp"
+        tmp=""
+        failed=$((failed + 1))
+        continue
+    fi
 
     chmod --reference="$f" "$tmp"
     chown --reference="$f" "$tmp" 2>/dev/null || true
@@ -66,3 +73,8 @@ for f in "${files[@]}"; do
     tmp=""
     echo "Rescrubbed: $f"
 done
+
+if [ "$failed" -gt 0 ]; then
+    echo "Done with $failed skipped archive(s)." >&2
+    exit 1
+fi
