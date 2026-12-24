@@ -2,7 +2,7 @@
     daily
     missingok
     rotate 15
-    notifempty
+    ifempty
     sharedscripts
     create 0640 www-data www-data
 
@@ -14,7 +14,41 @@
         TARGET="/var/log/nginx/access.log-$TODAY"
  
         if [ -f "$TARGET" ]; then
-            anonip --input "$TARGET" | sed 's/call=[^&]\+/call=W1AW/' | gzip > "$TARGET.anon.gz"
+            # User-Agent chipid is intentionally retained (pseudonymized) for usage stats in hamclock_logparse.py.
+            anonip --ipv4mask 12 --ipv6mask 84 --input "$TARGET" | sed -E \
+                -e 's/([?&]((of|by)?call|spotter)=)[^& "]+/\1N0CALL/gi' \
+                -e 's/([?&](of|by)?grid=[A-Ra-r]{2}[0-9]{2})[A-Xa-x]{2}[0-9]{2}/\1aa00/gi' \
+                -e 's/([?&](of|by)?grid=[A-Ra-r]{2}[0-9]{2})[A-Xa-x]{2}/\1aa/gi' \
+                -e 's/([?&](comment|ip)=)[^& "]+/\1REDACTED/gi' \
+                -e 's|(diagnostic-logs/dl-[0-9]+-)[^/[:space:]"]+-[0-9]+(\.txt)|\1anon-0\2|gi' \
+                -e ':frac' \
+                -e 's/([?&]((tx|rx)_?)?(lat|lng|lon)=[+-]?[0-9]+\.0*)[1-9]/\10/gi' \
+                -e 't frac' \
+                | gzip > "$TARGET.anon.gz"
         fi
+
+        # Keep .anon.gz files until free space drops below 10% or 2 GB (whichever is larger),
+        # always retaining at least the 30 newest archives.
+        # Optional: uncomment MAX_ANON_MB and the du block below to also cap total .anon.gz size.
+        # MAX_ANON_MB=2048
+        FLOOR_KB=2097152
+        while :; do
+            set -- $(df -Pk /var/log/nginx | awk 'NR==2 {print $2, $4}')
+            [ "$#" -eq 2 ] || break
+            TOTAL_KB=${1:-0}
+            AVAIL_KB=${2:-0}
+            MIN_FREE_KB=$((TOTAL_KB / 10))
+            [ "$FLOOR_KB" -gt "$MIN_FREE_KB" ] && MIN_FREE_KB=$FLOOR_KB
+            NEED_PRUNE=0
+            [ "$AVAIL_KB" -lt "$MIN_FREE_KB" ] && NEED_PRUNE=1
+            # if [ -n "${MAX_ANON_MB:-}" ]; then
+            #     USED_MB=$(du -sm /var/log/nginx/access.log-*.anon.gz 2>/dev/null | awk '{s+=$1} END {print s+0}')
+            #     [ "$USED_MB" -gt "$MAX_ANON_MB" ] && NEED_PRUNE=1
+            # fi
+            [ "$NEED_PRUNE" -eq 1 ] || break
+            OLDEST=$(find /var/log/nginx -maxdepth 1 -type f -name 'access.log-*.anon.gz' | sort | head -n -30 | head -n 1)
+            [ -n "$OLDEST" ] || break
+            rm -f "$OLDEST" || break
+        done
     endscript
 }

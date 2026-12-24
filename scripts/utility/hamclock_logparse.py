@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-Parse HamClock User-Agent strings from lighttpd access logs.
+Parse HamClock User-Agent strings from nginx or lighttpd access logs.
 
 HamClock's sendUserAgent() is called on *every* backend request (map tiles,
 PSK reporter, Bz, DRAP, ONTA, solar-wind, diagnostic POSTs, ...). The UA
 encodes a rich state snapshot, see ESPHamClock wifi.cpp.
 
-Log format handled: host vhost authuser [time] "req" status size "ref" "ua"
-(the second field is the requesting vhost, not classical ident)
+Log formats handled:
+    nginx combined: host - authuser [time] "req" status size "ref" "ua"
+    lighttpd:       host vhost authuser [time] "req" status size "ref" "ua"
+(in nginx combined format the second field is "-"; in lighttpd it is vhost)
 
 Usage:
     python3 hamclock_logparse.py access.log [access.log2 ...]
@@ -419,7 +421,7 @@ def print_table(title, counter, total=None, limit=None):
 
 def print_stats(s):
     print("="*64)
-    print("HamClock lighttpd log — summary")
+    print("HamClock access log — summary")
     print("="*64)
     print(f"  total log lines:            {s['total_lines']}")
     print(f"  HamClock requests:          {s['hc_lines']}")
@@ -488,7 +490,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("logfiles", nargs="+",
-                    help="lighttpd access log(s); - for stdin; .gz supported")
+                    help="access log(s) (nginx combined or lighttpd); - for stdin; .gz supported")
     ap.add_argument("--dump", action="store_true",
                     help="emit one JSON object per record instead of summary")
     args = ap.parse_args()

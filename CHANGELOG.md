@@ -1,5 +1,15 @@
 # Open HamClock Backend Release Notes
 
+## Unreleased
+- tighten log anonymization and align retention to 15 days:
+  - pin `anonip --ipv4mask 12 --ipv6mask 84` and fix `nginx.logrotate` `sed -E` scrubbing (`N0CALL`, `aa`/`aa00` grids, zeroed coordinate decimals including `TXLAT`/`TXLNG`/`RXLAT`/`RXLNG`, `REDACTED` comments and `IP=` params, `dl-<ts>-anon-0.txt`)
+  - prune oldest `access.log-*.anon.gz` files when free disk drops below 10% or 2 GB (always keeping at least the 30 newest; optional `MAX_ANON_MB` cap commented out)
+  - reduce `/opt/hamclock-backend/logs/*.log` rotation from weekly x 12 to daily x 15, and switch `logrotate` configs to `ifempty` so quiet servers still expire old logs
+  - strip query strings and `User-Agent`/filter-value details from supporting container logs (`voacap-service`, `wspr-live-cache-service`, `pskr-mqtt-cache`)
+  - add `scripts/utility/rescrub_anon_logs.sh` to re-scrub existing `.anon.gz` archives (skips corrupt files and exits non-zero if any fail)
+  - update `scripts/utility/hamclock_logparse.py` docs/labels for nginx `combined` format
+  - add `PRIVACY.md` and link it from `README.md`
+
 ## v2.1.1
 - improve `wx.pl` weather/timezone caching and upstream rate-limit resilience:
   - cache IANA timezone names (30-day TTL with local DST calculation) and refresh `tz` cache from OWM responses

@@ -70,6 +70,8 @@ Bug reports and pull requests are welcome on GitHub at
 
 ## 📄 Disclaimer 👉 [Disclaimer](./DISCLAIMER.md)
 
+## 🔒 Privacy 👉 [Privacy Policy](./PRIVACY.md)
+
 ## Related
 
 * [HamClock Standards](https://github.com/openhamclock/hamclock-standards) - specifications source
