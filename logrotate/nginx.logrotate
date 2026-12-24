@@ -14,7 +14,17 @@
         TARGET="/var/log/nginx/access.log-$TODAY"
  
         if [ -f "$TARGET" ]; then
-            anonip --input "$TARGET" | sed 's/call=[^&]\+/call=W1AW/' | gzip > "$TARGET.anon.gz"
+            # User-Agent chipid is intentionally retained (pseudonymized) for usage stats in hamclock_logparse.py.
+            anonip --ipv4mask 12 --ipv6mask 84 --input "$TARGET" | sed -E \
+                -e 's/([?&]((of|by)?call|spotter)=)[^& "]+/\1N0CALL/gi' \
+                -e 's/([?&](of|by)?grid=[A-Ra-r]{2}[0-9]{2})[A-Xa-x]{2}[0-9]{2}/\1aa00/gi' \
+                -e 's/([?&](of|by)?grid=[A-Ra-r]{2}[0-9]{2})[A-Xa-x]{2}/\1aa/gi' \
+                -e 's/([?&]comment=)[^& "]+/\1REDACTED/gi' \
+                -e 's|(diagnostic-logs/dl-[0-9]+-)[^/[:space:]"]+-[0-9]+(\.txt)|\1anon-0\2|gi' \
+                -e ':frac' \
+                -e 's/([?&]((tx|rx)_)?(lat|lng|lon)=[+-]?[0-9]+\.0*)[1-9]/\10/gi' \
+                -e 't frac' \
+                | gzip > "$TARGET.anon.gz"
         fi
     endscript
 }

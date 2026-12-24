@@ -1,7 +1,7 @@
 /opt/hamclock-backend/logs/*.log {
-    weekly
+    daily
     missingok
-    rotate 12
+    rotate 15
     compress
     delaycompress
     notifempty
