@@ -26,5 +26,27 @@
                 -e 't frac' \
                 | gzip > "$TARGET.anon.gz"
         fi
+
+        # Keep .anon.gz files until free space drops below 10% or 2 GB (whichever is larger).
+        # Optional: uncomment MAX_ANON_MB and the du block below to also cap total .anon.gz size.
+        # MAX_ANON_MB=2048
+        FLOOR_KB=2097152
+        while :; do
+            set -- $(df -Pk /var/log/nginx | awk 'NR==2 {print $2, $4}')
+            TOTAL_KB=${1:-0}
+            AVAIL_KB=${2:-0}
+            MIN_FREE_KB=$((TOTAL_KB / 10))
+            [ "$FLOOR_KB" -gt "$MIN_FREE_KB" ] && MIN_FREE_KB=$FLOOR_KB
+            NEED_PRUNE=0
+            [ "$AVAIL_KB" -lt "$MIN_FREE_KB" ] && NEED_PRUNE=1
+            # if [ -n "${MAX_ANON_MB:-}" ]; then
+            #     USED_MB=$(du -sm /var/log/nginx/access.log-*.anon.gz 2>/dev/null | awk '{s+=$1} END {print s+0}')
+            #     [ "$USED_MB" -gt "$MAX_ANON_MB" ] && NEED_PRUNE=1
+            # fi
+            [ "$NEED_PRUNE" -eq 1 ] || break
+            OLDEST=$(find /var/log/nginx -maxdepth 1 -type f -name 'access.log-*.anon.gz' | sort | head -n 1)
+            [ -n "$OLDEST" ] || break
+            rm -f "$OLDEST"
+        done
     endscript
 }
