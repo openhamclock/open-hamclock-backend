@@ -1,5 +1,14 @@
 # Open HamClock Backend Release Notes
 
+## Unreleased
+- tighten log anonymization and align retention to 15 days:
+  - pin `anonip --ipv4mask 12 --ipv6mask 84` and fix `nginx.logrotate` `sed -E` scrubbing (`N0CALL`, `aa`/`aa00` grids, zeroed coordinate decimals, `REDACTED` comments, `dl-<ts>-anon-0.txt`)
+  - prune oldest `access.log-*.anon.gz` files when free disk drops below 10% or 2 GB (optional `MAX_ANON_MB` cap commented out)
+  - reduce `/opt/hamclock-backend/logs/*.log` rotation from weekly x 12 to daily x 15
+  - add `scripts/utility/rescrub_anon_logs.sh` to re-scrub existing `.anon.gz` archives
+  - update `scripts/utility/hamclock_logparse.py` docs/labels for nginx `combined` format
+  - add `PRIVACY.md` and link it from `README.md`
+
 ## v2.1.1
 - improve `wx.pl` weather/timezone caching and upstream rate-limit resilience:
   - cache IANA timezone names (30-day TTL with local DST calculation) and refresh `tz` cache from OWM responses
@@ -9,12 +18,6 @@
   - run `update_world_wx.py` hourly with default `OPEN_METEO_BATCHES_PER_RUN=6` (300 pts/run, ~5h full refresh)
 - raise nginx `wx_per_ip` DoS ceiling to `120r/m` (`burst=40`) for shared NAT/CGNAT
 - prune diagnostic logs older than 7 days via crontab
-- tighten log anonymization and align retention to 15 days:
-  - pin `anonip --ipv4mask 12 --ipv6mask 84` and fix `nginx.logrotate` `sed -E` scrubbing (`N0CALL`, `aa`/`aa00` grids, zeroed coordinate decimals, `REDACTED` comments, `dl-<ts>-anon-0.txt`)
-  - reduce `/opt/hamclock-backend/logs/*.log` rotation from weekly x 12 to daily x 15
-  - add `scripts/utility/rescrub_anon_logs.sh` to re-scrub existing `.anon.gz` archives
-  - update `scripts/utility/hamclock_logparse.py` docs/labels for nginx `combined` format
-  - add `PRIVACY.md` and link it from `README.md`
 
 ## v2.1.0
 - add combined server load percentage to status page
