@@ -1,6 +1,6 @@
 # Open HamClock Backend Release Notes
 
-## Unreleased
+## v2.1.2
 - tighten log anonymization and align retention to 15 days:
   - pin `anonip --ipv4mask 12 --ipv6mask 84` and fix `nginx.logrotate` `sed -E` scrubbing (`N0CALL`, `aa`/`aa00` grids, zeroed coordinate decimals including `TXLAT`/`TXLNG`/`RXLAT`/`RXLNG`, `REDACTED` comments and `IP=` params, `dl-<ts>-anon-0.txt`)
   - prune oldest `access.log-*.anon.gz` files when free disk drops below 10% or 2 GB (always keeping at least the 30 newest; optional `MAX_ANON_MB` cap commented out)
