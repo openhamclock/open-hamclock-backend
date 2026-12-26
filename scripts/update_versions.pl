@@ -27,7 +27,7 @@ my $owner      = "openhamclock";
 my $repo       = "hamclock";
 my $cache_dir  = "/opt/hamclock-backend/cache";
 my $tmp_dir    = "/opt/hamclock-backend/tmp";
-my $tags_url   = "https://api.github.com/repos/$owner/$repo/tags";
+my $tags_url   = "https://api.github.com/repos/$owner/$repo/tags?per_page=100";
 my $v3_ver     = "3.10";  # Hardcoded legacy version support
 my $host_hostname = $ENV{'HOST_HOSTNAME'} // $ENV{'HOSTNAME'} // 'ohb.hamclock.app';
 
@@ -121,35 +121,41 @@ die "GitHub API Error: " . $tags_resp->status_line unless $tags_resp->is_success
 
 my $tags_data = decode_json($tags_resp->decoded_content);
 
-my $tags = [];
+my $stable_re = qr/^v\d+\.\d+\.\d+$/i;
+my $beta_re   = qr/^v\d+\.\d+b\d{2}\.\d+$/i;
+
+my (@stable_tags, @beta_tags);
 foreach my $t (@$tags_data) {
-    my $original = $t->{name};
-    my $clean = $original;
-    $clean =~ s/^[vV]//; # Strip v/V for sorting purposes
-    push @$tags, { clean => $clean, original => $original };
+    my $original = $t->{name} // next;
+    my $is_stable = $original =~ $stable_re;
+    my $is_beta   = $original =~ $beta_re;
+    next unless $is_stable || $is_beta;
+
+    my $clean = substr($original, 1); # Strip leading v/V for sorting purposes
+    my $entry = { clean => $clean, original => $original };
+    if ($is_stable) {
+        push @stable_tags, $entry;
+    } else {
+        push @beta_tags, $entry;
+    }
 }
 
-my ($stable_tag, $beta_tag);
-foreach my $tag (@$tags) {
-    if (!$stable_tag && $tag->{clean} !~ /b/i) {
-        $stable_tag = $tag;
-    }
-    if (!$beta_tag && $tag->{clean} =~ /b/i) {
-        $beta_tag = $tag;
-    }
-    last if $stable_tag && $beta_tag;
-}
+# Sort each track separately: Sort::Versions ranks "4.35b02.0" above "4.35.0"
+@stable_tags = sort { versioncmp(lc $b->{clean}, lc $a->{clean}) } @stable_tags;
+@beta_tags   = sort { versioncmp(lc $b->{clean}, lc $a->{clean}) } @beta_tags;
 
-# Determine the newest release tag between stable and beta (first match in @$tags is newest)
+my $stable_tag = $stable_tags[0];
+my $beta_tag   = $beta_tags[0];
+
+# Determine the newest release tag between stable and beta (same MAJOR.MINOR => stable wins)
 my $newest_tag;
-foreach my $tag (@$tags) {
-    if (($stable_tag && $tag->{original} eq $stable_tag->{original}) ||
-        ($beta_tag   && $tag->{original} eq $beta_tag->{original})) {
-        $newest_tag = $tag;
-        last;
-    }
+if ($stable_tag && $beta_tag) {
+    my ($stable_base) = $stable_tag->{clean} =~ /^(\d+\.\d+)/;
+    my ($beta_base)   = $beta_tag->{clean}   =~ /^(\d+\.\d+)/;
+    $newest_tag = (versioncmp($beta_base, $stable_base) > 0) ? $beta_tag : $stable_tag;
+} else {
+    $newest_tag = $stable_tag // $beta_tag;
 }
-$newest_tag //= $stable_tag // $beta_tag;
 
 my %release_metadata;
 
