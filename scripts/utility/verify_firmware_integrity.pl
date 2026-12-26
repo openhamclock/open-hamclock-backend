@@ -330,8 +330,11 @@ sub get_display_version {
     return $v;
 }
 
+my $stable_re = qr/^v\d+\.\d+\.\d+$/i;
+my $beta_re   = qr/^v\d+\.\d+b\d{2}\.\d+$/i;
+
 logger("Fetching release metadata from GitHub...");
-my $gh_api_url = "https://api.github.com/repos/$owner/$repo/releases?per_page=50";
+my $gh_api_url = "https://api.github.com/repos/$owner/$repo/releases?per_page=100";
 my $gh_resp = $ua->get($gh_api_url);
 if (!$gh_resp->is_success) {
     logger("Error: Could not fetch GitHub releases: " . $gh_resp->status_line);
@@ -363,11 +366,10 @@ foreach my $ohb_base_url (@ohb_servers) {
         my %beta_bases;
         logger("$url_log Searching for active beta tracks...");
         foreach my $r (@$gh_releases) {
-            my $tag = $r->{tag_name};
-            if ($tag =~ /b/i) {
-                my $tmp = $tag;
-                $tmp =~ s/^[vV]//;
-                if ($tmp =~ /^([\d\.]+)/) { $beta_bases{$1} = 1; }
+            my $tag = $r->{tag_name} // next;
+            if ($tag =~ $beta_re) {
+                my ($base) = $tag =~ /^v(\d+\.\d+)/i;
+                $beta_bases{$base} = 1 if $base;
             }
         }
         # Try beta bases in reverse order, stopping once we reach current stable
@@ -425,8 +427,11 @@ foreach my $ohb_base_url (@ohb_servers) {
 
         # 2. Identify GitHub candidates for this version
         my $match_ver = ($type eq '3.10') ? $stable_ver_served : $srv_ver;
-        my @candidates = grep { get_display_version($_->{tag_name}) eq $match_ver } @$gh_releases;
-        @candidates = sort { versioncmp($b->{tag_name}, $a->{tag_name}) } @candidates;
+        my @candidates = grep {
+            my $t = $_->{tag_name} // '';
+            ($t =~ $stable_re || $t =~ $beta_re) && get_display_version($t) eq $match_ver
+        } @$gh_releases;
+        @candidates = sort { versioncmp(lc $b->{tag_name}, lc $a->{tag_name}) } @candidates;
 
         if (!@candidates) {
             logger("$track_log Error: No GitHub release candidates found matching version $srv_ver");
