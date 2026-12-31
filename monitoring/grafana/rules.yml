@@ -1,0 +1,22 @@
+groups:
+  - name: nginx_active_serials
+    interval: 1m
+    rules:
+      # Step 1: Detect presence in a 1h window
+      - record: job:nginx_serial:active_1h
+        expr: present_over_time(nginx_requests_total[1h])
+
+      # Step 2: Roll up active serials over 24 hours
+      - record: job:nginx_serial:active_24h
+        expr: max_over_time(job:nginx_serial:active_1h[24h])
+
+  - name: nginx_active_ips
+    interval: 1m
+    rules:
+      # Step 1: Detect IP presence in a 1h window
+      - record: job:nginx_ip:active_1h
+        expr: (changes(nginx_ip_requests_total[1h]) > 0)
+
+      # Step 2: Roll up active IPs over 24 hours
+      - record: job:nginx_ip:active_24h
+        expr: max_over_time(job:nginx_ip:active_1h[24h])
