@@ -1,5 +1,9 @@
 # Open HamClock Backend Release Notes
 
+## Unreleased
+- add `Cache-Control: no-cache`, `ETag`, and `If-None-Match` (`304 Not Modified`) handling for User Guide PDFs in `ESPHamClock.pl` so browsers revalidate on open
+- add optional Grafana/Prometheus/Loki/Vector monitoring stack under `monitoring/grafana/`
+
 ## v2.1.2
 - tighten log anonymization and align retention to 15 days:
   - pin `anonip --ipv4mask 12 --ipv6mask 84` and fix `nginx.logrotate` `sed -E` scrubbing (`N0CALL`, `aa`/`aa00` grids, zeroed coordinate decimals including `TXLAT`/`TXLNG`/`RXLAT`/`RXLNG`, `REDACTED` comments and `IP=` params, `dl-<ts>-anon-0.txt`)
