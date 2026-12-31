@@ -1,0 +1,145 @@
+# 1. READ NGINX ACCESS LOGS
+sources:
+  nginx_logs:
+    type: "file"
+    include:
+      - "/var/log/nginx/access.log"
+    data_dir: "/var/lib/vector"
+
+# 2. PARSE LOGS & APPLY FILTERS
+transforms:
+  parse_nginx:
+    type: "remap"
+    inputs:
+      - "nginx_logs"
+    source: |
+      # Always initialize default fields
+      .serial_number = "unknown"
+      .ip = ""
+      .version = "unknown"
+      .platform = "unknown"
+      .ip_metric = ""
+
+      # Step A: Parse Nginx Combined Access Log format
+      parsed, err = parse_regex(.message, r'^(?P<ip>\S+) \S+ \S+ \[(?P<timestamp>[^\]]+)\] "(?P<method>\S+) (?P<path>\S+) \S+" (?P<status>\d+) \d+ "[^"]*" "(?P<user_agent>[^"]*)"')
+
+      if err == null {
+        ip_addr = string(parsed.ip) ?? ""
+
+        # 1. IP Exclusion Filter (add IPs/subnets you want excluded from stats)
+        bad_ips = ["127.0.0.1", "::1"]
+        is_bad_subnet = ip_cidr_contains("203.0.113.0/24", ip_addr) ?? false ||
+                        ip_cidr_contains("2001:db8::/32", ip_addr) ?? false
+
+        if includes(bad_ips, ip_addr) || is_bad_subnet {
+          abort # Excludes log line entirely
+        }
+
+        # 2. User-Agent Filter (Must match HamClock- or ESPHamClock AND NOT match -Verifier)
+        ua = string(parsed.user_agent) ?? ""
+        is_hamclock = match(ua, r'HamClock-|ESPHamClock')
+        is_verifier = match(ua, r'-Verifier')
+
+        if is_hamclock && !is_verifier {
+          .ip = ip_addr
+          # Bucket IPv6 addresses to /64 for metrics so SLAAC privacy rotation stays 1 site
+          if is_ipv6(ip_addr) {
+            .ip_metric = ip_subnet(ip_addr, "/64") ?? ip_addr
+          } else {
+            .ip_metric = ip_addr
+          }
+          .user_agent = ua
+
+          # Extract firmware version after '/' (e.g., 3.10, 4.26, 4.29b00)
+          ver_parsed, err = parse_regex(ua, r'(?:HamClock-|ESPHamClock)[^/\s]*/(?P<version>[^\s\(\)]+)')
+          if err == null {
+            .version = string(ver_parsed.version) ?? "unknown"
+          }
+
+          # Extract platform string between "HamClock-" / "ESPHamClock-" and "/"
+          if starts_with(ua, "ESPHamClock") {
+            .platform = "ESP"
+          } else {
+            platform_parsed, err = parse_regex(ua, r'HamClock-(?P<platform>[^/]+)/')
+            if err == null {
+              .platform = string(platform_parsed.platform) ?? "unknown"
+            } else {
+              .platform = "unknown" # Sets "HamClock/X.XX" (no dash) to unknown
+            }
+          }
+
+          # Extract serial ID from User-Agent: "(id <serial>)"
+          id_parsed, err = parse_regex(ua, r'\(id\s+(?P<serial>\d+)')
+
+          # 3. Digit-only serial check
+          if err == null {
+            serial_val = string(id_parsed.serial) ?? ""
+            if match(serial_val, r'^[0-9]+$') {
+              .serial_number = serial_val
+            } else {
+              abort # Drop logs with non-numeric serials
+            }
+          } else {
+            abort # Drop logs where (id <serial>) pattern is missing
+          }
+        } else {
+          abort # Exclude non-matching User-Agents
+        }
+      }
+
+  # Filter out events with no IP (or aborted lines)
+  filter_valid_logs:
+    type: "filter"
+    inputs:
+      - "parse_nginx"
+    condition: '.ip != ""'
+
+  # 3. GENERATE METRICS FOR SERIALS, VERSIONS, AND IPS
+  log_to_metrics:
+    type: "log_to_metric"
+    inputs:
+      - "filter_valid_logs"
+    metrics:
+      # Metric 1: Request counts tagged by Serial Number, Version, and Host
+      - type: "counter"
+        field: "serial_number"
+        name: "nginx_requests_total"
+        tags:
+          serial: "{{ .serial_number }}"
+          platform: "{{ .platform }}"
+          version: "{{ .version }}"
+          host: "${VECTOR_SELF_HOST_NAME}"
+
+      # Metric 2: Request counts per IP Address (IPv6 bucketed to /64)
+      - type: "counter"
+        field: "ip"
+        name: "nginx_ip_requests_total"
+        tags:
+          ip: "{{ .ip_metric }}"
+          host: "${VECTOR_SELF_HOST_NAME}"
+
+# 4. SINKS (PROMETHEUS METRICS + LOKI LOGS + DEBUG CONSOLE)
+sinks:
+  prometheus_exporter:
+    type: "prometheus_exporter"
+    inputs:
+      - "log_to_metrics"
+    address: "0.0.0.0:9598"
+
+  loki_sink:
+    type: "loki"
+    inputs:
+      - "parse_nginx"
+    endpoint: "http://loki:3100"
+    encoding:
+      codec: "json"
+    labels:
+      service: "${SERVICE_NAME:-ohb.example.com}"
+      host: "${VECTOR_SELF_HOST_NAME}"
+
+#  debug_console:
+#    type: "console"
+#    inputs:
+#      - "filter_valid_logs"
+#    encoding:
+#      codec: "json"

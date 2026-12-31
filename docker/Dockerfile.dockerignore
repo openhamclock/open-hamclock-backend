@@ -5,6 +5,7 @@
 **/.agent*
 **/.vscode*
 /notes
+/monitoring
 docker/msg
 docker/logs
 **/*.bmp
