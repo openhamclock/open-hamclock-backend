@@ -688,19 +688,6 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "editorMode": "builder",
-          "expr": "count_24_hours",
-          "hide": true,
-          "instant": false,
-          "legendFormat": "Old: Users last 24 hours",
-          "range": true,
-          "refId": "E"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
           "editorMode": "code",
           "expr": "count(sum by (serial) (job:nginx_serial:active_24h))",
           "instant": false,
@@ -719,19 +706,6 @@
           "legendFormat": "IPs last 24 hours",
           "range": true,
           "refId": "D"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "editorMode": "builder",
-          "expr": "count_1_hour",
-          "hide": true,
-          "instant": false,
-          "legendFormat": "Old: Users last hour",
-          "range": true,
-          "refId": "F"
         },
         {
           "editorMode": "code",

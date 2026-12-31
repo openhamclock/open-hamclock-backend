@@ -44,5 +44,4 @@ Optional Docker Compose stack for monitoring an Open HamClock Backend instance:
 ## Notes
 
 - **IPv6:** Vector keeps the raw `.ip` field in Loki logs while bucketing IPv6 addresses to `/64` in `nginx_ip_requests_total` so SLAAC privacy rotation counts as one site.
-- **Textfile metrics:** The `Usage history` panel references `count_24_hours` and `count_1_hour` from `node-exporter`'s textfile collector (`NODE_EXPORTER_TEXTFILE_DIR`). If nothing writes those metrics, those two series simply remain empty.
 - **Existing servers:** If migrating an existing `grafana_data` volume whose Prometheus datasource has a different UID, provisioning `grafana-datasources.yml` will add a second Prometheus datasource alongside the old one.
