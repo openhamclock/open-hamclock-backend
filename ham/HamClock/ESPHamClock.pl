@@ -104,7 +104,7 @@ if ($query_file eq "ESPHamClock-main.zip") {
 my $full_path = "$cache_dir/$target_file";
 
 if ($target_file ne "" && -f $full_path) {
-    my $filesize = -s $full_path;
+    my ($filesize, $mtime) = (stat($full_path))[7, 9];
 
     my %headers = (
         -type => $content_type,
@@ -112,7 +112,20 @@ if ($target_file ne "" && -f $full_path) {
         -content_length => $filesize,
     );
     if ($content_type eq 'application/pdf') {
+        my $etag = sprintf('"%x-%x"', $mtime, $filesize);
         $headers{'-disposition'} = "inline; filename=\"$target_file\"";
+        $headers{'-cache_control'} = 'no-cache';
+        $headers{'-etag'} = $etag;
+        my $inm = $ENV{'HTTP_IF_NONE_MATCH'} // '';
+        if (grep { s/^\s*(?:W\/)?//; s/\s+$//; $_ eq $etag || $_ eq '*' } split /,/, $inm) {
+            print $q->header(
+                -status        => '304 Not Modified',
+                -type          => '',
+                -cache_control => 'no-cache',
+                -etag          => $etag,
+            );
+            exit 0;
+        }
     } elsif ($content_type eq 'application/json') {
         $headers{'-charset'} = 'utf-8';
         $headers{'-access_control_allow_origin'} = '*';
